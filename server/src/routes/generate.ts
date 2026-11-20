@@ -5,7 +5,8 @@ import { HttpError } from '../db';
 import { listMessages } from '../repo/chat';
 import { getProvider } from '../repo/llm';
 import { buildParams, estimateGeneration, runGeneration, SseWriter } from '../services/generate';
-import { prepareRender } from '../services/promptdata';
+import { prepareRender, type Prepared } from '../services/promptdata';
+import { fitNotes, fitPrompt, promptLimit } from '../services/budget';
 
 type Req = GenerateRequest & { chapterId?: string | null; context?: RefValue[] };
 
@@ -20,10 +21,21 @@ function withChatHistory(ctx: AppContext, req: Req): Req {
 export function registerGenerateRoutes(app: FastifyInstance, ctx: AppContext) {
   const { db } = ctx;
 
+  /** Renders the prompt and fits it into the model's context window (services/budget.ts); trims become info warnings. */
+  const preparePrompt = (body: Req): Prepared => {
+    const first = prepareRender(db, body);
+    if (!body.model) return first;
+    // a copy: buildParams may add warnings, which the routes' own buildParams call adds again
+    const limit = promptLimit(db, body.model, buildParams(db, body.model, { ...first, result: { ...first.result, warnings: [] } }, body.params).params);
+    const fit = fitPrompt(db, body, first, limit);
+    fit.prep.result.warnings.push(...fitNotes(fit));
+    return fit.prep;
+  };
+
   /** Fertig gerenderte Nachrichten, Warnungen, Token-Zahl und Kodex-Auswahl – ohne KI-Aufruf. */
   app.post<{ Body: Req }>('/api/preview', async (req): Promise<PreviewResult & { params?: Record<string, unknown> }> => {
     const body = withChatHistory(ctx, req.body);
-    const prep = prepareRender(db, body);
+    const prep = preparePrompt(body);
     const params = body.model ? buildParams(db, body.model, prep, body.params).params : undefined;
     return {
       messages: prep.result.messages,
@@ -38,7 +50,7 @@ export function registerGenerateRoutes(app: FastifyInstance, ctx: AppContext) {
   /** Nur Tokens/Kosten schätzen (leichter als die Vorschau, für die Anzeige neben „Generieren“). */
   app.post<{ Body: Req }>('/api/estimate', async (req): Promise<EstimateResult> => {
     const body = withChatHistory(ctx, req.body);
-    const prep = prepareRender(db, body);
+    const prep = preparePrompt(body);
     const params = body.model ? buildParams(db, body.model, prep, body.params).params : {};
     return { ...estimateGeneration(db, body, prep, params), warnings: prep.result.warnings };
   });
@@ -48,7 +60,7 @@ export function registerGenerateRoutes(app: FastifyInstance, ctx: AppContext) {
     const body = withChatHistory(ctx, req.body);
     if (!body.model?.providerId || !body.model.modelId) throw new HttpError(400, t('No model selected.'));
     const provider = getProvider(db, body.model.providerId);
-    const prep = prepareRender(db, body);
+    const prep = preparePrompt(body);
     if (!prep.result.messages.length) throw new HttpError(400, t('The prompt doesn’t produce any messages.'));
     const { params, outputLimit } = buildParams(db, body.model, prep, body.params);
 

@@ -69,6 +69,8 @@ export interface PromptData {
   /** Kodex-Änderungen je Eintrag bis zur Stelle und danach (codex.history / codex.upcoming) */
   codexHistory?: CodexHistory;
   chat?: { history: ChatMessageData[]; message: string };
+  /** Token limit for storySoFar (fitting into the context window): only the most recent part is kept */
+  storySoFarMaxTokens?: number;
 }
 
 export interface RenderablePrompt {

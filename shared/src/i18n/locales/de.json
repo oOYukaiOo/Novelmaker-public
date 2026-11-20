@@ -1504,5 +1504,7 @@
   "You": "Du",
   "You can copy or export individual acts, chapters, and scenes via their menu (…) in the outline. Beats, hidden notes, and hidden frames aren’t part of the manuscript and are neither exported nor copied.": "Einzelne Akte, Kapitel und Szenen kopierst oder exportierst du über ihr Menü (…) in der Gliederung. Beats, versteckte Notizen und ausgeblendete Rahmen gehören nicht zum Manuskript und werden weder exportiert noch kopiert.",
   "Your changes to {lang} have not been saved yet.": "Deine Änderungen an {lang} sind noch nicht gespeichert.",
-  "Your novels and series — all stored locally in a single file.": "Deine Romane und Serien – alles lokal in einer Datei."
+  "Your novels and series — all stored locally in a single file.": "Deine Romane und Serien – alles lokal in einer Datei.",
+  "To fit the context window, the story so far keeps only the most recent part.": "Damit alles ins Kontextfenster passt, enthält die bisherige Handlung nur den neuesten Teil.",
+  "Even after trimming, the prompt (≈{tokens} tokens) is larger than the room the model has ({limit}).": "Auch gekürzt ist der Prompt (≈{tokens} Tokens) größer als der Platz, den das Modell hat ({limit})."
 }
