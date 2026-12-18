@@ -62,6 +62,13 @@ export function keepLatest(text: string, maxTokens: number): { text: string; tri
           tail.unshift(paras[j]);
           u += pt;
         }
+        if (!tail.length) {
+          // not even the last paragraph fits (e.g. one long scene summary): keep its last words
+          const w = paras[paras.length - 1].split(/\s+/);
+          let k = w.length, len = -1; // characters of w[k..] joined with spaces
+          while (k > 0 && Math.ceil((len + 1 + w[k - 1].length) / 3.5) + 1 <= budget) len += 1 + w[--k].length;
+          tail.push(w.slice(k).join(' '));
+        }
         kept.push(tail.join('\n'));
       }
       break;

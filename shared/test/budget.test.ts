@@ -27,6 +27,19 @@ describe('keepLatest (story so far within a token limit)', () => {
     expect(r.text.startsWith('[…]')).toBe(true);
   });
 
+  it('a latest block that is one long paragraph keeps its last words, not nothing', () => {
+    // e.g. one long scene summary with a small local model: the story so far must not vanish
+    const words = Array.from({ length: 400 }, (_, i) => `w${i}`);
+    const one = `## Chapter 9\n${words.join(' ')}`;
+    const r = keepLatest(one, 100);
+    expect(r.trimmed).toBe(true);
+    expect(r.text.startsWith('[…]')).toBe(true);
+    expect(r.text).toContain('w399');
+    expect(r.text).not.toContain('w0 ');
+    expect(estimateTokens(r.text)).toBeLessThanOrEqual(100);
+    expect(estimateTokens(r.text)).toBeGreaterThan(50); // uses the room it has
+  });
+
   it('a limit below the mark gives nothing', () => {
     expect(keepLatest(text, 1)).toEqual({ text: '', trimmed: true });
   });
