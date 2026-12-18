@@ -24,7 +24,7 @@ import { SceneEditor } from '../editor/SceneEditor';
 import { BeatRail } from '../editor/BeatRail';
 import { ContinuePanel, RewritePanel, useContinue } from '../editor/RewritePanel';
 import { CodexCreatePanel } from '../editor/CodexCreatePanel';
-import { saveAllOrThrow, useActiveEditor, useSaveState } from '../editor/scope';
+import { rebaseSaver, saveAllOrThrow, useActiveEditor, useSaveState } from '../editor/scope';
 import { OutlineTree, chapterLabel, sceneLabel, visibility } from './OutlineTree';
 import { SceneCodexStateChip, ScenePanel, ScenePovChip } from './ScenePanel';
 import { PinMenu, PinnedPanel, usePinnedItems } from '../components/Pinned';
@@ -168,7 +168,7 @@ function SingleScene({ outline, sceneId, onWords }: { outline: Outline; sceneId:
           <ScenePovChip novelId={outline.novel.id} sceneId={scene.id} className="min-w-0" />
         </div>
       </div>
-      <SceneEditor key={`${scene.id}:${scene.updatedAt}`} novelId={outline.novel.id} sceneId={scene.id} content={scene.content} autoFocus onWords={onWords} />
+      <SceneEditor key={`${scene.id}:${scene.updatedAt}`} novelId={outline.novel.id} sceneId={scene.id} content={scene.content} contentVersion={scene.contentVersion} autoFocus onWords={onWords} />
     </div>
   );
 }
@@ -200,7 +200,7 @@ function ManuscriptView({ novelId, onWords }: { novelId: string; onWords: (w: { 
                       <SceneCodexStateChip novelId={novelId} sceneId={s.id} />
                       <ScenePovChip novelId={novelId} sceneId={s.id} subtle />
                     </div>
-                    {scenes[s.id] && <LazyScene novelId={novelId} scene={s} content={scenes[s.id].content} onWords={(w) => onWords({ sceneId: s.id, words: w })} />}
+                    {scenes[s.id] && <LazyScene novelId={novelId} scene={s} content={scenes[s.id].content} version={scenes[s.id].contentVersion} onWords={(w) => onWords({ sceneId: s.id, words: w })} />}
                   </div>
                 ))}
               </div>
@@ -213,7 +213,7 @@ function ManuscriptView({ novelId, onWords }: { novelId: string; onWords: (w: { 
 }
 
 /** Editor nur für sichtbare Szenen, sonst statisches HTML. */
-function LazyScene({ novelId, scene, content, onWords }: { novelId: string; scene: SceneMeta; content: PMDoc; onWords: (n: number) => void }) {
+function LazyScene({ novelId, scene, content, version, onWords }: { novelId: string; scene: SceneMeta; content: PMDoc; version?: number; onWords: (n: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [focusOnMount, setFocusOnMount] = useState(false);
@@ -235,7 +235,7 @@ function LazyScene({ novelId, scene, content, onWords }: { novelId: string; scen
   return (
     <div ref={ref} style={{ minHeight: visible ? undefined : 24 }}>
       {visible ? (
-        <SceneEditor novelId={novelId} sceneId={scene.id} content={content} onWords={onWords} autoFocus={focusOnMount} placeholder={t('Empty scene…')} />
+        <SceneEditor novelId={novelId} sceneId={scene.id} content={content} contentVersion={version} onWords={onWords} autoFocus={focusOnMount} placeholder={t('Empty scene…')} />
       ) : (
         <div
           className="prose-doc static-scene"
@@ -287,7 +287,8 @@ function Toolbar({ outline, sceneId, novelWords, sceneWords, manuscript }: { out
       const before = editor.state.doc.cut(0, pos).toJSON() as PMDoc;
       const after = editor.state.doc.cut(pos).toJSON() as PMDoc;
       if (!after.content?.length) after.content = [{ type: 'paragraph' }];
-      const r = await api.post<{ sceneId: string }>(`/api/scenes/${activeScene}/split`, { before, after, mode });
+      const r = await api.post<{ sceneId: string; contentVersion?: number }>(`/api/scenes/${activeScene}/split`, { before, after, mode });
+      if (typeof r.contentVersion === 'number') rebaseSaver(activeScene, r.contentVersion);
       if (!editor.isDestroyed) editor.commands.setContent(before, true);
       invalidateNovel(novelId);
       queryClient.invalidateQueries({ queryKey: keys.scene(activeScene) });

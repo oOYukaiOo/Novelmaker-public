@@ -1,7 +1,10 @@
 import { useEffect } from 'react';
-import { Link, NavLink, Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { Link, NavLink, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { BookOpen, Cog, LayoutGrid, Library, Loader2, MessagesSquare, Moon, NotebookPen, PenLine, Search, StickyNote, Sun, SunMoon, TerminalSquare } from 'lucide-react';
-import { ConfirmHost, Toaster, cn, IconButton, Popover } from './components/ui';
+import { ConfirmHost, Toaster, cn, IconButton, Popover, confirmDialog } from './components/ui';
+import { saveEvents } from './editor/scope';
+import { toast } from './lib/store';
+import type { Outline, PMDoc, Scene } from '@novelmaker/shared';
 import { useJobs, useNovel, useSettings, keys, queryClient, invalidateNovel } from './lib/queries';
 import { applyTheme, useUi } from './lib/store';
 import { LibraryPage } from './pages/LibraryPage';
@@ -21,7 +24,47 @@ import { CodexModalHost } from './components/CodexModal';
 import { DataMenu, SystemBanner } from './components/DataMenu';
 import { t } from './lib/i18n';
 
+/** Several tabs/windows on one novel (safety net): tell the user about a conflict, rescue words typed into a scene that
+ *  another tab deleted. The saver itself never drops anything (editor/scope.ts, server updateScene). */
+function useSaveSafetyNet() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    saveEvents.onConflict = () => toast.info(t('This scene was changed in another tab or window. That version is kept under Versions.'));
+    saveEvents.onGone = async (sceneId: string, novelId: string, content: PMDoc) => {
+      const ok = await confirmDialog({
+        title: t('Scene deleted elsewhere'),
+        message: t('This scene was deleted in another tab or window, so the words you typed here could not be saved. Save them as a new scene?'),
+        confirmLabel: t('Save as new scene'),
+        danger: false,
+      });
+      if (!ok) {
+        toast.info(t('The text stays on screen until you leave this scene. Copy it if you need it.'));
+        return;
+      }
+      try {
+        const cached = queryClient.getQueryData<Outline>(keys.outline(novelId));
+        const oldChapter = cached?.acts.flatMap((a) => a.chapters).find((c) => c.scenes.some((s) => s.id === sceneId))?.id;
+        const fresh = await api.get<Outline>(`/api/novels/${novelId}/outline`);
+        const chapters = fresh.acts.flatMap((a) => a.chapters);
+        const chapterId = chapters.find((c) => c.id === oldChapter)?.id ?? chapters[0]?.id;
+        if (!chapterId) throw new Error(t('The novel has no chapter left.'));
+        const s = await api.post<Scene>('/api/scenes', { chapterId, content });
+        invalidateNovel(novelId);
+        toast.success(t('Saved as a new scene.'));
+        navigate(`/novel/${novelId}/write/${s.id}`);
+      } catch (e) {
+        toast.error(t('Could not save it as a new scene ({message}). The text is still on screen: copy it before leaving.', { message: (e as Error).message }));
+      }
+    };
+    return () => {
+      saveEvents.onConflict = undefined;
+      saveEvents.onGone = undefined;
+    };
+  }, [navigate]);
+}
+
 export function App() {
+  useSaveSafetyNet();
   const { data: settings } = useSettings();
   const theme = useUi((s) => s.theme);
   useEffect(() => {

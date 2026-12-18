@@ -97,6 +97,10 @@ export interface SceneMeta {
   /** Rückblende: Kodex-Stand wie zu Beginn dieser Szene (statt an der eigenen Stelle der Geschichte) */
   codexAsOfSceneId: string | null;
   updatedAt: string;
+  /** Raised by the database on every change of the text (any code path): a save names the version it is based on. */
+  contentVersion: number;
+  /** Only in the answer to a save: the scene had changed meanwhile (another tab); the replaced text was kept as a snapshot. */
+  conflict?: boolean;
 }
 
 export interface Scene extends SceneMeta {

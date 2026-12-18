@@ -11,8 +11,9 @@ let scope: typeof import('../src/editor/scope');
 
 interface Call {
   url: string;
-  body: { content: PMDoc };
-  respond: (status: number) => void;
+  method: string;
+  body: { content: PMDoc; baseVersion?: number };
+  respond: (status: number, extra?: Record<string, unknown>) => void;
 }
 let calls: Call[] = [];
 
@@ -46,10 +47,11 @@ beforeEach(() => {
     new Promise<Response>((resolve) =>
       calls.push({
         url,
-        body: JSON.parse(String(init.body)),
-        respond: (code) =>
+        method: String(init.method),
+        body: init.body ? JSON.parse(String(init.body)) : {},
+        respond: (code, extra = {}) =>
           resolve(
-            new Response(JSON.stringify(code < 400 ? { id: url.split('/').pop(), updatedAt: '2026-12-10T00:00:00Z' } : { error: 'kaputt' }), {
+            new Response(JSON.stringify(code < 400 ? { id: url.split('/').pop(), updatedAt: '2026-12-10T00:00:00Z', ...extra } : { error: 'kaputt' }), {
               status: code,
               headers: { 'Content-Type': 'application/json' },
             }),
@@ -132,7 +134,13 @@ describe('SceneSaver', () => {
     expect(calls).toHaveLength(2);
   });
 
-  it('Szene gelöscht (404): nichts mehr zu speichern, keine Wiederholung', async () => {
+  it('Szene in diesem Tab gelöscht (404): nichts mehr zu speichern, keine Wiederholung', async () => {
+    const { api } = await import('../src/lib/api');
+    const del = api.del('/api/scenes/s4');
+    await settle();
+    calls[0].respond(200);
+    await del;
+    calls = [];
     const saver = new scope.SceneSaver('s4', 'n1', doc('Anfang'));
     saver.schedule(asEditor(fakeEditor('Weg')));
     const done = saver.flush();
@@ -142,4 +150,64 @@ describe('SceneSaver', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls).toHaveLength(1);
   });
+
+  it('several tabs: sends the version it is based on and follows the version the server returns', async () => {
+    const saver = new scope.SceneSaver('s5', 'n1', doc('Anfang'), 7);
+    const ed = fakeEditor('A');
+    saver.schedule(asEditor(ed));
+    const first = saver.flush();
+    await settle();
+    expect(calls[0].body.baseVersion).toBe(7);
+    calls[0].respond(200, { contentVersion: 8 });
+    await first;
+    ed.current = doc('B');
+    saver.schedule(asEditor(ed));
+    const second = saver.flush();
+    await settle();
+    expect(calls[1].body.baseVersion).toBe(8);
+    calls[1].respond(200, { contentVersion: 9 });
+    expect(await second).toBe(true);
+  });
+
+  it('several tabs: a conflict answer is reported (the other text is under Versions)', async () => {
+    const seen: string[] = [];
+    scope.saveEvents.onConflict = (sceneId) => seen.push(sceneId);
+    const saver = new scope.SceneSaver('s6', 'n1', doc('Anfang'), 3);
+    saver.schedule(asEditor(fakeEditor('Mine')));
+    const done = saver.flush();
+    await settle();
+    calls[0].respond(200, { contentVersion: 5, conflict: true });
+    expect(await done).toBe(true);
+    expect(seen).toEqual(['s6']);
+    scope.saveEvents.onConflict = undefined;
+  });
+
+  it('several tabs (MT2): scene deleted elsewhere: not "saved", words kept and offered, no endless retry', async () => {
+    const gone: { sceneId: string; text: string }[] = [];
+    scope.saveEvents.onGone = (sceneId, _novelId, content) => gone.push({ sceneId, text: content.content[0].content![0].text! });
+    const saver = new scope.SceneSaver('s7', 'n1', doc('Anfang'), 1);
+    saver.schedule(asEditor(fakeEditor('Words typed elsewhere')));
+    const done = saver.flush();
+    await settle();
+    calls[0].respond(404);
+    expect(await done).toBe(false);
+    expect(status('s7')).toBe('error');
+    expect(gone).toEqual([{ sceneId: 's7', text: 'Words typed elsewhere' }]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(1);
+    scope.saveEvents.onGone = undefined;
+  });
+
+  it('several tabs: after a change made by this tab on the server (split), the saver follows the new version', async () => {
+    const saver = new scope.SceneSaver('s8', 'n1', doc('Anfang'), 2);
+    scope.registerSaver(saver);
+    scope.rebaseSaver('s8', 3);
+    saver.schedule(asEditor(fakeEditor('Kürzer')));
+    const done = saver.flush();
+    await settle();
+    expect(calls[0].body.baseVersion).toBe(3);
+    calls[0].respond(200, { contentVersion: 4 });
+    await done;
+  });
 });
+

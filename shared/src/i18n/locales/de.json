@@ -1504,5 +1504,14 @@
   "You": "Du",
   "You can copy or export individual acts, chapters, and scenes via their menu (…) in the outline. Beats, hidden notes, and hidden frames aren’t part of the manuscript and are neither exported nor copied.": "Einzelne Akte, Kapitel und Szenen kopierst oder exportierst du über ihr Menü (…) in der Gliederung. Beats, versteckte Notizen und ausgeblendete Rahmen gehören nicht zum Manuskript und werden weder exportiert noch kopiert.",
   "Your changes to {lang} have not been saved yet.": "Deine Änderungen an {lang} sind noch nicht gespeichert.",
-  "Your novels and series — all stored locally in a single file.": "Deine Romane und Serien – alles lokal in einer Datei."
+  "Your novels and series — all stored locally in a single file.": "Deine Romane und Serien – alles lokal in einer Datei.",
+  "Replaced by a save from another tab": "Ersetzt durch Speichern in einem anderen Tab",
+  "This scene was changed in another tab or window. That version is kept under Versions.": "Diese Szene wurde in einem anderen Tab oder Fenster geändert. Diese Fassung liegt unter Versionen.",
+  "Scene deleted elsewhere": "Szene anderswo gelöscht",
+  "This scene was deleted in another tab or window, so the words you typed here could not be saved. Save them as a new scene?": "Diese Szene wurde in einem anderen Tab oder Fenster gelöscht, daher konnte der hier geschriebene Text nicht gespeichert werden. Als neue Szene speichern?",
+  "Save as new scene": "Als neue Szene speichern",
+  "The text stays on screen until you leave this scene. Copy it if you need it.": "Der Text bleibt sichtbar, bis du diese Szene verlässt. Kopiere ihn, falls du ihn brauchst.",
+  "The novel has no chapter left.": "Der Roman hat kein Kapitel mehr.",
+  "Saved as a new scene.": "Als neue Szene gespeichert.",
+  "Could not save it as a new scene ({message}). The text is still on screen: copy it before leaving.": "Konnte nicht als neue Szene gespeichert werden ({message}). Der Text ist noch sichtbar: Kopiere ihn, bevor du die Szene verlässt."
 }

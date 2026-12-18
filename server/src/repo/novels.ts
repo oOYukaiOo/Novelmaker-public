@@ -65,6 +65,7 @@ export const rowToSceneMeta = (r: Row): SceneMeta => ({
   hideFromAI: !!r.hide_from_ai,
   codexAsOfSceneId: r.codex_as_of ?? null,
   updatedAt: r.updated_at,
+  contentVersion: r.content_version ?? 0,
 });
 
 export const rowToScene = (r: Row): Scene => ({
@@ -73,7 +74,7 @@ export const rowToScene = (r: Row): Scene => ({
   text: r.text,
 });
 
-const SCENE_META_COLS = 'id, chapter_id, sort_order, title, summary, pov_character_id, pov_type, labels, word_count, hide_from_ai, codex_as_of, updated_at';
+const SCENE_META_COLS = 'id, chapter_id, sort_order, title, summary, pov_character_id, pov_type, labels, word_count, hide_from_ai, codex_as_of, updated_at, content_version';
 
 // ---------------------------------------------------------------- Serien
 
@@ -429,10 +430,24 @@ const SCENE_SPEC = {
 };
 
 /** Eine Transaktion: Inhalt und abgeleitete Spalten bleiben zusammen, und es wird nur einmal auf die Platte geschrieben. */
-export function updateScene(db: DB, id: string, patch: Partial<Scene>): SceneMeta {
+export function updateScene(db: DB, id: string, patch: Partial<Scene> & { baseVersion?: number }): SceneMeta {
   return db.transaction(() => {
-    const p: Record<string, unknown> = { ...patch };
+    const { baseVersion, ...rest } = patch;
+    const p: Record<string, unknown> = { ...rest };
+    delete p.contentVersion;
+    delete p.conflict;
     const sets: Record<string, unknown> = {};
+    let conflict = false;
+    if (patch.content && isDoc(patch.content) && typeof baseVersion === 'number') {
+      // Another tab (or chat, a restore …) changed the text since this editor loaded it: keep that text as a snapshot
+      // before this save replaces it. The save itself goes through, so the person typing never loses words either.
+      const cur = db.prepare('SELECT content_version FROM scenes WHERE id = ?').get(id) as { content_version: number } | undefined;
+      if (!cur) notFound(t('Scene not found'));
+      if (cur!.content_version !== baseVersion) {
+        createSnapshot(db, id, t('Replaced by a save from another tab'));
+        conflict = true;
+      }
+    }
     if (patch.content && isDoc(patch.content)) {
       const text = docToPlainText(patch.content);
       db.prepare('UPDATE scenes SET content = ?, text = ?, word_count = ?, updated_at = ? WHERE id = ?').run(
@@ -451,7 +466,7 @@ export function updateScene(db: DB, id: string, patch: Partial<Scene>): SceneMet
     const r = db.prepare(`SELECT ${SCENE_META_COLS} FROM scenes WHERE id = ?`).get(id);
     if (!r) notFound(t('Scene not found'));
     touchNovel(db, novelIdOfScene(db, id));
-    return rowToSceneMeta(r as Row);
+    return conflict ? { ...rowToSceneMeta(r as Row), conflict } : rowToSceneMeta(r as Row);
   })();
 }
 

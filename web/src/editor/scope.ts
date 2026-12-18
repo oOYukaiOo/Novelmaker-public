@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import { create } from 'zustand';
 import type { Editor } from '@tiptap/core';
 import { beatTexts, CODEX_CHANGE_NODE, docToPlainText, extractCodexChanges, frameNode, textToNodes, inlineMarkdown, type CodexChangeBlock, type PMDoc, type PMNode } from '@novelmaker/shared';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, wasDeletedHere } from '../lib/api';
 import { keys, pendingSaves, queryClient, type Manuscript } from '../lib/queries';
 import type { Outline, SceneMeta } from '@novelmaker/shared';
 import { t, tn } from '../lib/i18n';
@@ -51,7 +51,8 @@ export function patchManuscriptContent(novelId: string, sceneId: string, content
   );
 }
 
-function patchCaches(novelId: string, meta: SceneMeta, content: PMDoc) {
+function patchCaches(novelId: string, saved: SceneMeta, content: PMDoc) {
+  const { conflict: _conflict, ...meta } = saved; // only an answer flag, not scene data
   queryClient.setQueryData<Outline>(keys.outline(novelId), (o) =>
     o
       ? {
@@ -64,7 +65,7 @@ function patchCaches(novelId: string, meta: SceneMeta, content: PMDoc) {
       : o,
   );
   queryClient.setQueryData<Manuscript>(keys.manuscript(novelId), (m) =>
-    m && m.scenes[meta.id] ? { ...m, scenes: { ...m.scenes, [meta.id]: { ...m.scenes[meta.id], content, updatedAt: meta.updatedAt } } } : m,
+    m && m.scenes[meta.id] ? { ...m, scenes: { ...m.scenes, [meta.id]: { ...m.scenes[meta.id], content, updatedAt: meta.updatedAt, contentVersion: meta.contentVersion } } } : m,
   );
 }
 
@@ -86,6 +87,11 @@ export function getLiveEditor(sceneId: string): Editor | null {
  * damit Export, Kopieren, Sicherung und Beenden den neuesten Stand bekommen.
  */
 const liveSavers = new Set<SceneSaver>();
+
+/** This tab changed the scene's text on the server itself (e.g. split): its open saver continues from `version`. */
+export function rebaseSaver(sceneId: string, version: number) {
+  for (const s of liveSavers) s.rebase(sceneId, version);
+}
 
 export function registerSaver(saver: SceneSaver) {
   saver.mounted = true;
@@ -133,6 +139,14 @@ const SAVE_MAX_WAIT_MS = 3000;
 /** Nach einem Fehler erneut versuchen, mit wachsendem Abstand */
 const RETRY_MS = [2000, 5000, 10_000, 30_000];
 
+/** Hooks for the several-tabs safety net; set once by the app (App.tsx), left empty in tests unless a test sets them. */
+export const saveEvents: {
+  /** The scene had changed in another tab; that text is now a snapshot under Versions. */
+  onConflict?: (sceneId: string, novelId: string) => void;
+  /** The scene was deleted in another tab or window; `content` holds the words typed here that could not be saved. */
+  onGone?: (sceneId: string, novelId: string, content: PMDoc) => void;
+} = {};
+
 export class SceneSaver {
   /** Editor ist eingeblendet (sonst bleibt der Speicherer nur, bis seine Änderungen gespeichert sind) */
   mounted = false;
@@ -143,6 +157,7 @@ export class SceneSaver {
   /** Inhalt beim Schließen – der Editor wird danach zerstört, gespeichert werden muss trotzdem */
   private detached: PMDoc | null = null;
   private lastSaved = '';
+  private gone = false;
   private dirtySince = 0;
   /** laufender Speichervorgang: immer nur einer je Szene, sonst könnte ein älterer Stand einen neueren überholen */
   private inFlight: Promise<boolean> | null = null;
@@ -151,8 +166,14 @@ export class SceneSaver {
     private sceneId: string,
     private novelId: string,
     initial: PMDoc,
+    /** content version the initial text has (server); sent with each save so a stale save can't silently replace newer text */
+    private baseVersion?: number,
   ) {
     this.lastSaved = JSON.stringify(initial);
+  }
+
+  rebase(sceneId: string, version: number) {
+    if (sceneId === this.sceneId) this.baseVersion = version;
   }
 
   schedule(editor: Editor) {
@@ -178,6 +199,12 @@ export class SceneSaver {
     this.timer = this.retryTimer = null;
     this.dirtySince = 0;
     while (this.inFlight) await this.inFlight;
+    if (this.gone) {
+      // deleted in another tab: nothing can be saved here any more (onGone already offered to keep the words)
+      useSaveState.getState().setStatus(this.sceneId, 'error');
+      this.release();
+      return false;
+    }
     // ab hier ohne Unterbrechung bis zum Senden: niemand sonst kann dazwischen speichern
     const content = this.content();
     const json = content ? JSON.stringify(content) : this.lastSaved;
@@ -192,8 +219,11 @@ export class SceneSaver {
     this.lastSaved = json;
     patchManuscriptContent(this.novelId, this.sceneId, content);
     useSaveState.getState().setStatus(this.sceneId, 'saving');
-    const p = api.patch<SceneMeta>(`/api/scenes/${this.sceneId}`, { content }).then(
+    const body = this.baseVersion != null ? { content, baseVersion: this.baseVersion } : { content };
+    const p = api.patch<SceneMeta>(`/api/scenes/${this.sceneId}`, body).then(
       (meta) => {
+        if (typeof meta.contentVersion === 'number') this.baseVersion = meta.contentVersion;
+        if (meta.conflict) saveEvents.onConflict?.(this.sceneId, this.novelId);
         if (changesTouched) void queryClient.invalidateQueries({ queryKey: keys.codexTimeline(this.novelId) });
         patchCaches(this.novelId, meta, content);
         useSaveState.getState().setStatus(this.sceneId, 'saved');
@@ -202,9 +232,16 @@ export class SceneSaver {
       },
       (e) => {
         if (e instanceof ApiError && e.status === 404) {
-          // Szene gibt es nicht mehr (gelöscht): nichts mehr zu speichern, nicht wiederholen
-          useSaveState.getState().setStatus(this.sceneId, 'saved');
-          return true;
+          if (wasDeletedHere(this.sceneId, this.novelId)) {
+            // deleted in this tab: nothing more to save, don't retry
+            useSaveState.getState().setStatus(this.sceneId, 'saved');
+            return true;
+          }
+          // deleted in another tab/window while words were typed here: never claim "saved", keep the words, no retries
+          this.gone = true;
+          useSaveState.getState().setStatus(this.sceneId, 'error');
+          saveEvents.onGone?.(this.sceneId, this.novelId, content);
+          return false;
         }
         this.lastSaved = '';
         useSaveState.getState().setStatus(this.sceneId, 'error');
