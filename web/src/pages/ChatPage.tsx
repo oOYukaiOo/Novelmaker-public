@@ -480,7 +480,8 @@ function BeatsDialog({ novelId, text, onClose }: { novelId: string; text: string
       await api.post(`/api/scenes/${target}/snapshots`, { reason: t('Before adding beats from chat') });
       const existing = (scene.content.content ?? []).filter((n) => !(n.type === 'paragraph' && !n.content?.length));
       const content: PMDoc = { type: 'doc', content: where === 'end' ? [...existing, ...beats, { type: 'paragraph' }] : [...beats, ...existing] };
-      await api.patch(`/api/scenes/${target}`, { content });
+      // baseVersion: if another tab saved between the read above and this write, the server keeps that text as a version
+      await api.patch(`/api/scenes/${target}`, { content, baseVersion: scene.contentVersion });
       queryClient.invalidateQueries({ queryKey: keys.scene(target) });
       invalidateNovel(novelId);
       toast.success(tn(beats.length, '{n} beat added', '{n} beats added'));

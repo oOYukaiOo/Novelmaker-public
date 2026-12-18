@@ -14,7 +14,7 @@ export class ApiError extends Error {
 const deletedHere = new Set<string>();
 let containerDeletedAt = 0;
 function noteDeleted(url: string) {
-  const m = url.match(/^\/api\/(scenes|chapters|acts|novels|series)\/([^/?]+)$/);
+  const m = url.match(/^\/api\/(scenes|chapters|acts|novels|series)\/([^/?]+)(?:\?.*)?$/); // also `?volumes=delete`; not sub-resources like /cover
   if (!m) return;
   deletedHere.add(m[2]);
   if (m[1] !== 'scenes') containerDeletedAt = Date.now();

@@ -198,6 +198,25 @@ describe('SceneSaver', () => {
     scope.saveEvents.onGone = undefined;
   });
 
+  it('several tabs (MT2): once the user answered the rescue offer, the deleted scene no longer blocks "save everything" (export, quit)', async () => {
+    let answer!: () => void;
+    scope.saveEvents.onGone = () => new Promise<void>((ok) => (answer = ok));
+    const saver = new scope.SceneSaver('s9', 'n1', doc('Anfang'), 1);
+    scope.registerSaver(saver);
+    saver.schedule(asEditor(fakeEditor('Words typed elsewhere')));
+    const first = saver.flush();
+    await settle();
+    calls[0].respond(404);
+    expect(await first).toBe(false);
+    expect(await scope.flushAllSaves()).toBe(1); // dialog still open: not settled yet
+    answer();
+    await settle();
+    expect(await scope.flushAllSaves()).toBe(0);
+    expect(status('s9')).toBe('error'); // closing the tab still warns: the words were never stored
+    expect(calls).toHaveLength(1);
+    scope.saveEvents.onGone = undefined;
+  });
+
   it('several tabs: after a change made by this tab on the server (split), the saver follows the new version', async () => {
     const saver = new scope.SceneSaver('s8', 'n1', doc('Anfang'), 2);
     scope.registerSaver(saver);
@@ -208,6 +227,16 @@ describe('SceneSaver', () => {
     expect(calls[0].body.baseVersion).toBe(3);
     calls[0].respond(200, { contentVersion: 4 });
     await done;
+  });
+
+  // keep last: it starts the 30-second "a container was deleted here" window
+  it('several tabs: deletes made in this tab are recognised, also with a query (series with its volumes), not sub-resources', async () => {
+    const { api, wasDeletedHere } = await import('../src/lib/api');
+    const del = async (url: string) => { const p = api.del(url); await settle(); calls[calls.length - 1].respond(200); await p; };
+    await del('/api/novels/n5/cover');
+    expect(wasDeletedHere('sx', 'n5')).toBe(false);
+    await del('/api/series/se1?volumes=delete');
+    expect(wasDeletedHere('sx', 'ny')).toBe(true);
   });
 });
 

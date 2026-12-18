@@ -143,8 +143,9 @@ const RETRY_MS = [2000, 5000, 10_000, 30_000];
 export const saveEvents: {
   /** The scene had changed in another tab; that text is now a snapshot under Versions. */
   onConflict?: (sceneId: string, novelId: string) => void;
-  /** The scene was deleted in another tab or window; `content` holds the words typed here that could not be saved. */
-  onGone?: (sceneId: string, novelId: string, content: PMDoc) => void;
+  /** The scene was deleted in another tab or window; `content` holds the words typed here that could not be saved.
+   *  Resolves once the user has decided (rescued the words or declined); until then "save everything" reports it as unsaved. */
+  onGone?: (sceneId: string, novelId: string, content: PMDoc) => void | Promise<unknown>;
 } = {};
 
 export class SceneSaver {
@@ -157,7 +158,8 @@ export class SceneSaver {
   /** Inhalt beim Schließen – der Editor wird danach zerstört, gespeichert werden muss trotzdem */
   private detached: PMDoc | null = null;
   private lastSaved = '';
-  private gone = false;
+  /** deleted elsewhere: 'open' while the user decides what to do with the words, 'settled' after */
+  private gone: false | 'open' | 'settled' = false;
   private dirtySince = 0;
   /** laufender Speichervorgang: immer nur einer je Szene, sonst könnte ein älterer Stand einen neueren überholen */
   private inFlight: Promise<boolean> | null = null;
@@ -200,10 +202,11 @@ export class SceneSaver {
     this.dirtySince = 0;
     while (this.inFlight) await this.inFlight;
     if (this.gone) {
-      // deleted in another tab: nothing can be saved here any more (onGone already offered to keep the words)
+      // deleted in another tab: nothing can be saved here any more. Status stays 'error' (closing the tab still warns);
+      // once the user answered the rescue offer, it no longer blocks export/split/quit with an error that retrying can't fix.
       useSaveState.getState().setStatus(this.sceneId, 'error');
       this.release();
-      return false;
+      return this.gone === 'settled';
     }
     // ab hier ohne Unterbrechung bis zum Senden: niemand sonst kann dazwischen speichern
     const content = this.content();
@@ -238,9 +241,11 @@ export class SceneSaver {
             return true;
           }
           // deleted in another tab/window while words were typed here: never claim "saved", keep the words, no retries
-          this.gone = true;
+          this.gone = 'open';
           useSaveState.getState().setStatus(this.sceneId, 'error');
-          saveEvents.onGone?.(this.sceneId, this.novelId, content);
+          void Promise.resolve(saveEvents.onGone?.(this.sceneId, this.novelId, content))
+            .catch(() => undefined)
+            .finally(() => (this.gone = 'settled'));
           return false;
         }
         this.lastSaved = '';
