@@ -77,4 +77,35 @@ describe('context budget', () => {
     expect(r.tokens).toBeLessThanOrEqual(10_000 - 2000);
     expect(r.messages.map((m: any) => m.content).join('\n')).toContain('[…]');
   });
+
+  it('keeps derived answer + reasoning reserve instead of collapsing max_tokens to 256, and handles tiny contexts and huge thinking reserves', async () => {
+    db.prepare('UPDATE providers SET models = ? WHERE id = ?').run(
+      JSON.stringify([
+        { id: 'm', contextLength: 10_000 },
+        { id: 'm12k', contextLength: 12_000 },
+        { id: 'tiny', contextLength: 1024, maxOutput: 128 },
+      ]),
+      providerId,
+    );
+
+    // Untrimmed prompt (~13K tokens) > 12K context: trimming must free room so derived max_tokens is NOT crushed to 256.
+    const r12 = await preview({ providerId, modelId: 'm12k' });
+    expect(Number(r12.params?.max_tokens)).toBeGreaterThanOrEqual(5000);
+    expect(r12.warnings.filter((w: any) => w.level === 'warning')).toEqual([]);
+    expect(r12.tokens + Number(r12.params?.max_tokens)).toBeLessThanOrEqual(Math.floor(12_000 * 0.95));
+
+    // Tiny context (1024, maxOutput 128): prompt limit must fit inside 1024 instead of returning the 1024 floor.
+    const rTiny = await preview({ providerId, modelId: 'tiny' });
+    expect(rTiny.tokens).toBeLessThanOrEqual(Math.floor(1024 * 0.95) - 128);
+
+    // Huge thinking reserve (20K) on a 10K model must not starve the prompt down to 1024 tokens and drop chapter 11.
+    updateAppSettings(db, { reasoningReserve: 20_000 });
+    try {
+      const rHuge = await preview({ providerId, modelId: 'm' });
+      expect(rHuge.messages.map((m: any) => m.content).join('\n')).toContain('Resumen del capítulo 11.');
+      expect(Number(rHuge.params?.max_tokens)).toBeGreaterThanOrEqual(4000);
+    } finally {
+      updateAppSettings(db, { reasoningReserve: 8000 });
+    }
+  });
 });

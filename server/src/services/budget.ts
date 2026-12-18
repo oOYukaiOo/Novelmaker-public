@@ -16,19 +16,36 @@ import {
   type RefValue,
 } from '@novelmaker/shared';
 import type { DB } from '../db';
-import { findModel } from '../repo/llm';
+import { collectionParams, findModel } from '../repo/llm';
+import { buildParams } from './generate';
 import { prepareRender, type Prepared } from './promptdata';
 
 type Req = GenerateRequest & { chapterId?: string | null; context?: RefValue[] };
 
 /** Tokens the prompt may use with this model, or null when the model's context size is unknown. */
-export function promptLimit(db: DB, model: ModelRef | undefined, params: Record<string, unknown>): number | null {
+export function promptLimit(db: DB, model: ModelRef | undefined, first: Prepared, override?: Record<string, unknown>): number | null {
   if (!model?.providerId || !model.modelId) return null;
-  const ctx = findModel(db, model.providerId, model.modelId)?.contextLength;
-  if (!ctx) return null;
-  const maxTokens = Number(params.max_tokens);
-  const reserve = Number.isFinite(maxTokens) && maxTokens > 0 ? maxTokens : DEFAULT_ANSWER_RESERVE;
-  return Math.max(1024, ctx - reserve);
+  const m = findModel(db, model.providerId, model.modelId);
+  const ctx = m?.contextLength;
+  if (!ctx || ctx <= 0) return null;
+  // Match providerMaxTokens's 5% headroom for heuristic token estimates.
+  const usable = Math.floor(ctx * 0.95);
+  const rawExplicit = override?.max_tokens ?? collectionParams(db, model.providerId, model.modelId).max_tokens;
+  const explicit = rawExplicit !== '' && rawExplicit != null ? Number(rawExplicit) : NaN;
+  let reserve: number;
+  if (Number.isFinite(explicit) && explicit > 0) {
+    reserve = explicit;
+  } else {
+    const empty = { ...first, result: { ...first.result, messages: [], warnings: [] } };
+    const { params, outputLimit } = buildParams(db, model, empty, override);
+    const derived = Number(params.max_tokens);
+    const desired = Number.isFinite(derived) && derived > 0 ? derived : DEFAULT_ANSWER_RESERVE;
+    const cap = Math.max(outputLimit ?? 0, Math.floor(usable * 0.5));
+    reserve = Math.min(desired, cap);
+    if (m?.maxOutput && m.maxOutput > 0) reserve = Math.min(reserve, m.maxOutput);
+  }
+  const minPrompt = Math.min(1024, Math.floor(usable * 0.5));
+  return Math.max(minPrompt, usable - reserve);
 }
 
 /** How many tokens the story so far takes in this prompt's data. */

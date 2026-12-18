@@ -25,8 +25,7 @@ export function registerGenerateRoutes(app: FastifyInstance, ctx: AppContext) {
   const preparePrompt = (body: Req): Prepared => {
     const first = prepareRender(db, body);
     if (!body.model) return first;
-    // a copy: buildParams may add warnings, which the routes' own buildParams call adds again
-    const limit = promptLimit(db, body.model, buildParams(db, body.model, { ...first, result: { ...first.result, warnings: [] } }, body.params).params);
+    const limit = promptLimit(db, body.model, first, body.params);
     const fit = fitPrompt(db, body, first, limit);
     fit.prep.result.warnings.push(...fitNotes(fit));
     return fit.prep;
