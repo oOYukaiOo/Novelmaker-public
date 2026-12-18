@@ -4,6 +4,7 @@ import type { AppContext } from '../app';
 import { HttpError } from '../db';
 import { listMessages } from '../repo/chat';
 import { getProvider } from '../repo/llm';
+import { INCOMPLETE } from '../llm/client';
 import { buildParams, estimateGeneration, runGeneration, SseWriter } from '../services/generate';
 import { prepareRender } from '../services/promptdata';
 
@@ -69,7 +70,9 @@ export function registerGenerateRoutes(app: FastifyInstance, ctx: AppContext) {
         else if (ev.type === 'reasoning') sse.send('reasoning', { text: ev.text });
       },
     });
-    if (result.status === 'error') sse.send('error', { message: result.error, logId: result.logId });
+    // Unvollständiger Stream mit Teiltext: als done mit finish='incomplete' senden, damit der Text im Editor bleibt (FinishNote warnt)
+    if (result.status === 'error' && !(result.finish === INCOMPLETE && result.text))
+      sse.send('error', { message: result.error, logId: result.logId });
     else
       sse.send('done', {
         logId: result.logId,

@@ -255,8 +255,11 @@ export async function runGeneration(o: RunOptions): Promise<RunResult> {
   // Selbst abgebrochen: nicht mitten im Satz aufhören, sondern am letzten Satzende
   if (finish === 'length-words') text = trimToLastSentence(text);
   const durationMs = Date.now() - started;
-  // Antwort ohne Abschluss oder mit kaputten Stücken: Text bleibt (mit Hinweis), im Protokoll aber nicht als Erfolg
-  const incomplete = status === 'ok' && finish === INCOMPLETE;
+  // Antwort ohne Abschluss oder mit kaputten Stücken: Text bleibt (mit Hinweis), gilt aber nicht als Erfolg
+  if (status === 'ok' && finish === INCOMPLETE) {
+    status = 'error';
+    error = t('The response ended unexpectedly — the text may be incomplete.');
+  }
   finishLog(o.db, logId, {
     response: text,
     reasoning,
@@ -264,8 +267,8 @@ export async function runGeneration(o: RunOptions): Promise<RunResult> {
     completionTokens: ct,
     cost,
     durationMs,
-    status: incomplete ? 'error' : status,
-    error: incomplete ? t('The response ended unexpectedly — the text may be incomplete.') : error,
+    status,
+    error,
   });
   return { text, reasoning, status, error, logId, promptTokens: pt, completionTokens: ct, cost, finish, durationMs };
 }

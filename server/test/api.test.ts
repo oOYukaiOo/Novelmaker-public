@@ -7,6 +7,8 @@ import { buildApp } from '../src/app';
 import { openDb, ROOT_DIR, type DB } from '../src/db';
 import { seedBuiltins } from '../src/repo/prompts';
 import { updateAppSettings } from '../src/repo/settings';
+import { getProvider } from '../src/repo/llm';
+import { runGeneration } from '../src/services/generate';
 import { docToPlainText, newBlockSpec, type Outline, type PMDoc, type Prompt } from '@novelmaker/shared';
 
 const sample = (n: string) => readFileSync(join(ROOT_DIR, 'shared', 'test', 'novelcrafter', n), 'utf8');
@@ -117,6 +119,10 @@ beforeAll(async () => {
         res.write('data: {"choices":[{"delta":{"content":"verlo\n\n');
         res.write(sseData({ choices: [{ delta: { content: 'Ende.' }, finish_reason: 'stop' }] }));
         res.end('data: [DONE]\n\n');
+        return;
+      }
+      if (lastLlmBody.model === 'test/malformed') {
+        res.end('data: {ungueltig}\n\n');
         return;
       }
       if (lastLlmBody.model === 'test/thinker') return void (thinkerClosedEarly = streamThinker(res, 400, 'stop'));
@@ -904,6 +910,44 @@ describe('API', () => {
     expect(plain.done.finish).toBe('stop');
     expect(plain.log.status).toBe('ok');
     expect(plain.log.reasoning).toBe('Erst nachdenken.');
+  });
+
+  it('runGeneration meldet unvollständige oder kaputte Streams auch im Rückgabewert als Fehler', async () => {
+    const providers = await api('GET', '/api/providers');
+    const prov = getProvider(db, providers.find((p: any) => p.name === 'Mock').id);
+    const run = (modelId: string) =>
+      runGeneration({
+        db,
+        provider: prov,
+        modelId,
+        messages: [{ role: 'user', content: 'Test' }],
+        params: {},
+        signal: new AbortController().signal,
+        log: { novelId, promptId: null, promptName: 'Test', kind: 'test' },
+      });
+
+    const cut = await run('test/cutoff');
+    expect(cut.status).toBe('error');
+    expect(cut.finish).toBe('incomplete');
+    expect(cut.text).toBe('Ein halber Satz');
+    expect(cut.error).toBeTruthy();
+
+    const garbled = await run('test/garbled');
+    expect(garbled.status).toBe('error');
+    expect(garbled.finish).toBe('incomplete');
+
+    const malformed = await run('test/malformed');
+    expect(malformed.status).toBe('error');
+    expect(malformed.finish).toBe('incomplete');
+
+    // Kodex-Verdichtung darf keinen abgebrochenen Halbsatz als fertigen Text liefern
+    const [entry] = (await api('GET', `/api/novels/${novelId}/codex`)).entries;
+    const cond = await app.inject({
+      method: 'POST',
+      url: `/api/codex/${entry.id}/condense`,
+      payload: { novelId, model: { providerId: prov.id, modelId: 'test/cutoff' }, description: 'Alte Beschreibung.\n\nNeue Zeile.' },
+    });
+    expect(cond.statusCode).toBe(502);
   });
 
   it('Zusammenfassungs-Job speichert keine unvollständige Antwort', async () => {
