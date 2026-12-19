@@ -1616,5 +1616,7 @@
   "You": "Ви",
   "You can copy or export individual acts, chapters, and scenes via their menu (…) in the outline. Beats, hidden notes, and hidden frames aren’t part of the manuscript and are neither exported nor copied.": "Окремі акти, розділи й сцени можна скопіювати або експортувати через їхнє меню (…) у структурі. Біти, приховані примітки й приховані рамки не належать до рукопису, тому не експортуються й не копіюються.",
   "Your changes to {lang} have not been saved yet.": "Ваші зміни для мови {lang} ще не збережено.",
-  "Your novels and series — all stored locally in a single file.": "Ваші романи й серії – усе локально в одному файлі."
+  "Your novels and series — all stored locally in a single file.": "Ваші романи й серії – усе локально в одному файлі.",
+  "To fit the context window, the story so far keeps only the most recent part.": "Щоб вміститися у вікно контексту, у попередніх подіях залишено лише найновішу частину.",
+  "Even after trimming, the prompt (≈{tokens} tokens) is larger than the room the model has ({limit}).": "Навіть після скорочення промпт (≈{tokens} токенів) більший за місце, яке має модель ({limit})."
 }

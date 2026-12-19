@@ -101,6 +101,8 @@ export interface BuildDataInput {
   /** Kontextauswahl des Chats (nur für den automatischen Kodex-Stand) */
   context?: RefValue[];
   chat?: { history: ChatMessageData[]; message: string };
+  /** Token limit for storySoFar when fitting into the context window (services/budget.ts) */
+  storySoFarMaxTokens?: number;
 }
 
 /**
@@ -212,6 +214,7 @@ export function buildPromptData(db: DB, inp: BuildDataInput, components?: Prompt
     codexChangeCounts: resolved.applied,
     codexHistory: codexHistoryAt(timeline, position, redirect),
     chat: inp.chat,
+    storySoFarMaxTokens: inp.storySoFarMaxTokens,
   };
 }
 
@@ -295,10 +298,16 @@ export interface Prepared {
   components: PromptComponentData[];
   /** Eingaben, wie der Nutzer sie gewählt hat (ohne Wortzahl-Faktor) – Grundlage für Grenze und Schätzung */
   inputs: InputValues;
+  /** What the prompt was rendered with (to measure parts of it, e.g. storySoFar) */
+  data: PromptData;
 }
 
 /** `base`: vorab geladene Romandaten (viele Renders hintereinander); ohne = frisch aus der Datenbank. */
-export function prepareRender(db: DB, req: GenerateRequest & { chapterId?: string | null; context?: RefValue[] }, base?: NovelPromptBase): Prepared {
+export function prepareRender(
+  db: DB,
+  req: GenerateRequest & { chapterId?: string | null; context?: RefValue[]; storySoFarMaxTokens?: number },
+  base?: NovelPromptBase,
+): Prepared {
   const prompt = resolvePrompt(db, req);
   const components = listComponents(db, prompt.lang);
   let inputs = req.inputs ?? {};
@@ -325,6 +334,7 @@ export function prepareRender(db: DB, req: GenerateRequest & { chapterId?: strin
       codexAsOfSceneId: typeof req.codexAsOfSceneId === 'string' ? req.codexAsOfSceneId : null,
       context: Array.isArray(req.context) ? req.context : undefined,
       chat: req.chatHistory || req.kind === 'chat' ? { history: req.chatHistory ?? [], message: req.message ?? '' } : undefined,
+      storySoFarMaxTokens: req.storySoFarMaxTokens,
     },
     components,
     base,
@@ -346,5 +356,5 @@ export function prepareRender(db: DB, req: GenerateRequest & { chapterId?: strin
       level: 'info',
       message: t('“{name}”: {to} instead of {from} in the prompt (word count factor {factor} of this model).', { ...c, factor }),
     });
-  return { prompt, result, components, inputs };
+  return { prompt, result, components, inputs, data };
 }
