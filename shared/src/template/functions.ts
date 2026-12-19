@@ -4,6 +4,7 @@ import { firstWords, lastWords, countWords } from '../doc';
 import { N_, t, type Lang } from '../i18n';
 import { CODEX_TYPES, type CodexType } from '../types';
 import type { RenderEnv } from './engine';
+import { withNovelcrafterFunctions } from './ncfunctions';
 import { EDITOR_TYPES, isObj, isTruthy, valuesEqual, containsValue, type Obj, type Value } from './values';
 
 export interface FnDef {
@@ -92,7 +93,7 @@ function sceneArg(env: RenderEnv, args: Value[]) {
   return env.resolveScene(args.length ? args[0] : undefined);
 }
 
-export const FUNCTIONS: FnDef[] = [
+const BASE_FUNCTIONS: FnDef[] = [
   // ---------------------------------------------------------- Roman & Serie
   { group: N_('Novel'), name: 'novel.title', sig: 'novel.title', doc: N_('Novel title'), impl: (env) => env.data.novel.title },
   { group: N_('Novel'), name: 'novel.author', sig: 'novel.author', doc: N_('Author'), impl: (env) => env.data.novel.author },
@@ -746,3 +747,6 @@ export const FUNCTIONS: FnDef[] = [
   { group: N_('Logic'), name: 'if', sig: 'if(bedingung, dann, sonst?)', doc: N_('Conditional value'), impl: (_env, a) => (isTruthy(a[0]) ? (a[1] ?? null) : (a[2] ?? null)) },
   { group: N_('Logic'), name: 'default', sig: 'default(wert, ersatz)', doc: N_('Fallback value if empty'), impl: (_env, a) => (isTruthy(a[0]) ? a[0] : (a[1] ?? null)) },
 ];
+
+/** Novelmakers Funktionen plus die Novelcrafter-Namen (siehe ncfunctions.ts). */
+export const FUNCTIONS: FnDef[] = withNovelcrafterFunctions(BASE_FUNCTIONS);
