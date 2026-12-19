@@ -300,7 +300,9 @@ export class SceneSaver {
     if (json === this.lastSaved && !this.inFlight) return failed;
     this.lastSaved = json;
     patchManuscriptContent(this.novelId, this.sceneId, content);
-    void fetch(`/api/scenes/${this.sceneId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content }), keepalive: true });
+    // mit Version, damit ein veralteter Tab den neueren Text eines anderen Tabs nicht still ersetzt (der landet als Snapshot)
+    const body = this.baseVersion != null ? { content, baseVersion: this.baseVersion } : { content };
+    void fetch(`/api/scenes/${this.sceneId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true });
     return failed;
   }
 }

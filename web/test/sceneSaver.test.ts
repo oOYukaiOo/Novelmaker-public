@@ -169,6 +169,15 @@ describe('SceneSaver', () => {
     expect(await second).toBe(true);
   });
 
+  it('Tab wird geschlossen: auch der letzte Speichervorgang nennt die Version, auf der er beruht', async () => {
+    const saver = new scope.SceneSaver('s9', 'n1', doc('Anfang'), 4);
+    saver.schedule(asEditor(fakeEditor('Zuletzt getippt')));
+    saver.flushOnUnload();
+    expect(calls).toHaveLength(1);
+    expect(textOf(calls[0])).toBe('Zuletzt getippt');
+    expect(calls[0].body.baseVersion).toBe(4);
+  });
+
   it('several tabs: a conflict answer is reported (the other text is under Versions)', async () => {
     const seen: string[] = [];
     scope.saveEvents.onConflict = (sceneId) => seen.push(sceneId);
