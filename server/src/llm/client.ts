@@ -111,9 +111,92 @@ export interface ChatRequest {
   signal?: AbortSignal;
 }
 
+const THINK_OPEN = '<think>';
+const THINK_CLOSE = '</think>';
+
+/** Länge des längsten Anfangs von `tag`, mit dem `s` endet (ein Tag, das im nächsten Stück weitergehen könnte) */
+function partialTagAtEnd(s: string, tag: string): number {
+  for (let k = Math.min(tag.length - 1, s.length); k > 0; k--) if (s.endsWith(tag.slice(0, k))) return k;
+  return 0;
+}
+
+/**
+ * Trennt Nachdenken in `<think>…</think>` vom sichtbaren Text, auch wenn die Tags über Stückgrenzen verteilt ankommen.
+ * Es zählt nur ein `<think>` ganz am Anfang (nach Leerraum) oder ein einzelnes `</think>` vor jedem Text
+ * (manche Modellvorlagen öffnen das Tag schon im Prompt); mitten im Text bleibt ein Tag Prosa.
+ * Ohne schließendes Tag ist alles Nachdenken. Zurückgehalten wird nur ein angefangenes Tag.
+ */
+export class ThinkSplitter {
+  private state: 'start' | 'think' | 'gap' | 'text' = 'start';
+  /** Leerraum vor dem ersten Zeichen (gehört zum Text, falls kein Tag folgt) */
+  private lead = '';
+  /** angefangenes Tag */
+  private held = '';
+
+  push(chunk: string): StreamEvent[] {
+    const out: StreamEvent[] = [];
+    let s = this.held + chunk;
+    this.held = '';
+    while (s) {
+      if (this.state === 'text') {
+        out.push({ type: 'delta', text: s });
+        break;
+      }
+      if (this.state === 'gap') {
+        // Leerraum zwischen </think> und dem Text fällt weg
+        s = s.replace(/^\s+/u, '');
+        if (s) this.state = 'text';
+        continue;
+      }
+      if (this.state === 'start') {
+        const ws = /^\s*/u.exec(s)![0];
+        this.lead += ws;
+        s = s.slice(ws.length);
+        if (!s) break;
+        if (s.startsWith(THINK_OPEN)) {
+          this.state = 'think';
+          s = s.slice(THINK_OPEN.length);
+        } else if (s.startsWith(THINK_CLOSE)) {
+          this.state = 'gap';
+          s = s.slice(THINK_CLOSE.length);
+        } else if (THINK_OPEN.startsWith(s) || THINK_CLOSE.startsWith(s)) {
+          this.held = s; // noch nicht entscheidbar
+          break;
+        } else {
+          this.state = 'text';
+          s = this.lead + s;
+        }
+        this.lead = '';
+        continue;
+      }
+      const close = s.indexOf(THINK_CLOSE);
+      if (close >= 0) {
+        if (close) out.push({ type: 'reasoning', text: s.slice(0, close) });
+        this.state = 'gap';
+        s = s.slice(close + THINK_CLOSE.length);
+        continue;
+      }
+      const keep = partialTagAtEnd(s, THINK_CLOSE);
+      if (s.length > keep) out.push({ type: 'reasoning', text: s.slice(0, s.length - keep) });
+      this.held = s.slice(s.length - keep);
+      break;
+    }
+    return out;
+  }
+
+  /** Am Ende: Zurückgehaltenes ist doch kein Tag */
+  end(): StreamEvent[] {
+    const s = this.lead + this.held;
+    this.lead = this.held = '';
+    if (!s) return [];
+    return [{ type: this.state === 'think' ? 'reasoning' : 'delta', text: s }];
+  }
+}
+
 /** Streamt eine Chat-Completion. Wirft LlmError bei HTTP- oder API-Fehlern. */
 export async function* streamChat(req: ChatRequest): AsyncGenerator<StreamEvent> {
   const { provider, model, messages, params, signal } = req;
+  const think = new ThinkSplitter();
   const body: Record<string, unknown> = { ...(params ?? {}), model, messages, stream: true };
   if (provider.kind === 'openrouter') {
     body.usage = { include: true };
@@ -150,7 +233,8 @@ export async function* streamChat(req: ChatRequest): AsyncGenerator<StreamEvent>
     const reasoning = message.reasoning ?? message.reasoning_content;
     if (typeof reasoning === 'string' && reasoning) yield { type: 'reasoning', text: reasoning };
     const text = typeof message.content === 'string' ? message.content : typeof choice?.text === 'string' ? choice.text : '';
-    if (text) yield { type: 'delta', text };
+    yield* think.push(text);
+    yield* think.end();
     if (choice?.finish_reason) yield { type: 'finish', reason: choice.finish_reason };
     else if (!choice) yield { type: 'finish', reason: INCOMPLETE };
     if (j.usage) yield { type: 'usage', promptTokens: j.usage.prompt_tokens ?? null, completionTokens: j.usage.completion_tokens ?? null, cost: usageCost(j) };
@@ -200,10 +284,10 @@ export async function* streamChat(req: ChatRequest): AsyncGenerator<StreamEvent>
         if (j.error) throw new LlmError(String(j.error.message ?? JSON.stringify(j.error)));
         const choice = j.choices?.[0];
         const delta = choice?.delta ?? {};
-        if (typeof delta.content === 'string' && delta.content) yield { type: 'delta', text: delta.content };
+        if (typeof delta.content === 'string' && delta.content) yield* think.push(delta.content);
         const reasoning = delta.reasoning ?? delta.reasoning_content;
         if (typeof reasoning === 'string' && reasoning) yield { type: 'reasoning', text: reasoning };
-        if (choice?.text && typeof choice.text === 'string') yield { type: 'delta', text: choice.text };
+        if (choice?.text && typeof choice.text === 'string') yield* think.push(choice.text);
         if (choice?.finish_reason) {
           completed = true;
           yield { type: 'finish', reason: choice.finish_reason };
@@ -217,6 +301,7 @@ export async function* streamChat(req: ChatRequest): AsyncGenerator<StreamEvent>
           };
       }
     }
+    yield* think.end();
     if (!completed || malformed) yield { type: 'finish', reason: INCOMPLETE };
   } finally {
     // Auch bei vorzeitigem Ende (Wortgrenze erreicht, Fehler) die Verbindung schließen,

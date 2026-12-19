@@ -24,11 +24,16 @@ let thinkerClosedEarly: Promise<boolean> = Promise.resolve(false);
 const sseData = (j: unknown) => `data: ${JSON.stringify(j)}\n\n`;
 
 /** Reasoning-Modell: erst Nachdenken, dann viel sichtbarer Text – Stück für Stück, damit ein Abbruch auffällt. */
-async function streamThinker(res: import('node:http').ServerResponse, contentChunks: number, finish: string, content = 'Wort '): Promise<boolean> {
+async function streamThinker(res: import('node:http').ServerResponse, contentChunks: number, finish: string, content = 'Wort ', inline = false): Promise<boolean> {
   let closed = false;
   res.on('close', () => (closed = true));
+  const thought = 'Ich überlege mir, wie die Szene weitergeht. ';
+  // inline: Nachdenken in <think>…</think> im Text, wie manche Modelle es schicken (Tags über Stückgrenzen verteilt)
+  const thinking = inline
+    ? [{ delta: { content: '<thi' } }, { delta: { content: 'nk>' } }, ...Array.from({ length: 30 }, () => ({ delta: { content: thought } })), ...(contentChunks ? [{ delta: { content: '</th' } }, { delta: { content: 'ink>\n\n' } }] : [])]
+    : Array.from({ length: 30 }, () => ({ delta: { reasoning: thought } }));
   const chunks = [
-    ...Array.from({ length: 30 }, () => ({ delta: { reasoning: 'Ich überlege mir, wie die Szene weitergeht. ' } })),
+    ...thinking,
     ...Array.from({ length: contentChunks }, () => ({ delta: { content } })),
   ];
   for (const choice of chunks) {
@@ -128,6 +133,9 @@ beforeAll(async () => {
       if (lastLlmBody.model === 'test/thinker') return void (thinkerClosedEarly = streamThinker(res, 400, 'stop'));
       // denkt, bis max_tokens erreicht ist, ohne sichtbaren Text
       if (lastLlmBody.model === 'test/overthinker') return void (thinkerClosedEarly = streamThinker(res, 0, 'length'));
+      // dasselbe mit <think>-Tags im Text statt eigenem Feld
+      if (lastLlmBody.model === 'test/inlinethinker') return void (thinkerClosedEarly = streamThinker(res, 400, 'stop', 'Wort ', true));
+      if (lastLlmBody.model === 'test/inlineoverthinker') return void (thinkerClosedEarly = streamThinker(res, 0, 'length', 'Wort ', true));
       // schreibt in ganzen Sätzen weit über die Wortzahl hinaus
       if (lastLlmBody.model === 'test/talker') return void (thinkerClosedEarly = streamThinker(res, 100, 'stop', 'Er nickte langsam. Dann sah er '));
       const chunks = ['Hallo ', 'Welt. ', '1. Erster Beat\n2. Zweiter Beat'];
@@ -590,6 +598,20 @@ describe('API', () => {
     const o = await generate('test/overthinker', 10);
     expect(o.text).toBe('');
     expect(o.done.finish).toBe('length-reasoning');
+
+    // Nachdenken in <think>-Tags im Text zählt ebenso wenig mit und landet nicht im Text
+    const i = await generate('test/inlinethinker', 10);
+    expect(i.text.startsWith('Wort ')).toBe(true);
+    expect(i.text).not.toContain('think>');
+    expect(i.reasoning).toBe(r.reasoning);
+    expect(Math.ceil(i.text.length / 3.5)).toBe(320);
+    expect(i.done.finish).toBe('length-words');
+    expect((await api('GET', `/api/logs/${i.done.logId}`)).reasoning).toBe(r.reasoning);
+    // ohne schließendes Tag bis max_tokens: alles Nachdenken, eigener Hinweis
+    const io = await generate('test/inlineoverthinker', 10);
+    expect(io.text).toBe('');
+    expect(io.reasoning).toContain('Ich überlege mir');
+    expect(io.done.finish).toBe('length-reasoning');
 
     // max_tokens nie über der maximalen Antwortlänge des Modells – auch nicht, wenn „Words“ mehr verlangt (dann mit Hinweis)
     await api('POST', `/api/providers/${prov.id}/refresh`);
