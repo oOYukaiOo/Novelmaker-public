@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, History, RotateCcw, ScanEye, Sparkles, Square, Trash2, X } from 'lucide-react';
-import { codexChangeOf, codexTypeLabel, docToHtml, isExcludedFrame, MODE_LABEL, targetLabel, type CodexChangeBlock, type GenerateRequest, type PMNode, type ModelRef, type Outline, type PreviewResult, type SceneMeta, type SceneSnapshot } from '@novelmaker/shared';
+import { codexChangeOf, codexTypeLabel, docToHtml, isExcludedFrame, MODE_LABEL, targetLabel, type CodexChangeBlock, type GenerateRequest, type PMNode, type ModelRef, type Outline, type PreviewResult, type Scene, type SceneMeta, type SceneSnapshot } from '@novelmaker/shared';
 import {
   CodexReasons,
   CostLine,
@@ -20,7 +20,7 @@ import { BeatTextarea } from '../components/BeatTextarea';
 import { api } from '../lib/api';
 import { invalidateNovel, keys, patchSettings, queryClient, useCodex, useOutline, useSnapshots } from '../lib/queries';
 import { toast, useGen } from '../lib/store';
-import { codexChangesBefore, useActiveEditor, fullText } from '../editor/scope';
+import { codexChangesBefore, replaceSceneContent, useActiveEditor, fullText, withSavesHeld } from '../editor/scope';
 import { useCodexMatcher } from '../editor/SceneEditor';
 import { POV_OPTIONS, PovSelect } from './LibraryPage';
 import { openCodexModal } from '../components/CodexModal';
@@ -51,7 +51,7 @@ export function ScenePanel({ outline, scene, onRestored, onOpenScene }: { outlin
         {tab === 'scene' && <SceneInfo key={scene.id} outline={outline} scene={scene} onOpenScene={onOpenScene} />}
         {tab === 'codex' && <SceneCodex novelId={outline.novel.id} sceneId={scene.id} />}
         {tab === 'ai' && <AiContext novelId={outline.novel.id} sceneId={scene.id} />}
-        {tab === 'history' && <Snapshots sceneId={scene.id} onRestored={onRestored} />}
+        {tab === 'history' && <Snapshots novelId={outline.novel.id} sceneId={scene.id} onRestored={onRestored} />}
       </div>
     </div>
   );
@@ -483,7 +483,7 @@ function AiContext({ novelId, sceneId }: { novelId: string; sceneId: string }) {
   );
 }
 
-function Snapshots({ sceneId, onRestored }: { sceneId: string; onRestored: () => void }) {
+function Snapshots({ novelId, sceneId, onRestored }: { novelId: string; sceneId: string; onRestored: () => void }) {
   const { data, isLoading } = useSnapshots(sceneId);
   const [view, setView] = useState<SceneSnapshot | null>(null);
   const create = async () => {
@@ -494,11 +494,18 @@ function Snapshots({ sceneId, onRestored }: { sceneId: string; onRestored: () =>
   const open = async (id: string) => setView(await api.get<SceneSnapshot>(`/api/snapshots/${id}`));
   const restore = async () => {
     if (!view) return;
-    await api.post(`/api/snapshots/${view.id}/restore`);
-    setView(null);
-    queryClient.invalidateQueries({ queryKey: keys.snapshots(sceneId) });
-    onRestored();
-    toast.success(t('Version restored (the previous state was saved as well).'));
+    try {
+      await withSavesHeld([sceneId], async () => {
+        const scene = await api.post<Scene>(`/api/snapshots/${view.id}/restore`);
+        await replaceSceneContent(novelId, sceneId, scene.content, scene.contentVersion);
+      });
+      setView(null);
+      queryClient.invalidateQueries({ queryKey: keys.snapshots(sceneId) });
+      onRestored();
+      toast.success(t('Version restored (the previous state was saved as well).'));
+    } catch (e) {
+      toast.error(e);
+    }
   };
   const remove = async (s: SceneSnapshot) => {
     const ok = await confirmDialog({

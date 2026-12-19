@@ -122,5 +122,34 @@ describe('several tabs (MT1–MT3)', () => {
     const m = await api('PATCH', `/api/scenes/${id}`, { content: doc('One. more'), baseVersion: r.contentVersion });
     expect(m.conflict).toBeFalsy();
   });
+
+  it('restore returns the scene with its new content version (previous + 1 for the text change)', async () => {
+    const id = await newScene('One.');
+    const snap = await api('POST', `/api/scenes/${id}/snapshots`, { reason: 'test' });
+    await api('PATCH', `/api/scenes/${id}`, { content: doc('Two.') });
+    const before = (await api('GET', `/api/scenes/${id}`)).contentVersion;
+    const restored = await api('POST', `/api/snapshots/${snap.id}/restore`);
+    expect(restored.contentVersion).toBe(before + 1);
+    expect(restored.text).toBe('One.');
+  });
+
+  it('merging codex duplicates raises the version of the scenes it rewrote, so an old-version save is a conflict', async () => {
+    const novel = await api('POST', '/api/novels', { title: 'Merge' });
+    await api('POST', `/api/novels/${novel.id}/convert-to-series`, { title: 'S', codexIds: [] });
+    const band = await api('POST', `/api/novels/${novel.id}/codex`, { type: 'character', name: 'Ada', description: 'x' });
+    const top = await api('POST', `/api/novels/${novel.id}/codex`, { type: 'character', name: 'Ada', description: 'x', level: 'series' });
+    const o = await api<Outline>('GET', `/api/novels/${novel.id}/outline`);
+    const id = o.acts[0].chapters[0].scenes[0].id;
+    const withRef = (entry: string): PMDoc => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: `ref ${entry}` }] }] });
+    await api('PATCH', `/api/scenes/${id}`, { content: withRef(band.id) });
+    const v = (await api('GET', `/api/scenes/${id}`)).contentVersion;
+    const r = await api('POST', `/api/novels/${novel.id}/codex/merge-duplicates`);
+    expect(r.merged).toBe(1);
+    const after = await api('GET', `/api/scenes/${id}`);
+    expect(after.contentVersion).toBeGreaterThan(v);
+    expect(JSON.stringify(after.content)).toContain(top.id);
+    const stale = await api('PATCH', `/api/scenes/${id}`, { content: withRef(band.id), baseVersion: v });
+    expect(stale.conflict).toBe(true);
+  });
 });
 

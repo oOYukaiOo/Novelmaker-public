@@ -93,6 +93,50 @@ export function rebaseSaver(sceneId: string, version: number) {
   for (const s of liveSavers) s.rebase(sceneId, version);
 }
 
+/**
+ * Der Server hat den Text der Szene ersetzt (Wiederherstellen, Beats aus dem Chat, Kodex-Zusammenführung): offene Editoren zeigen ihn
+ * sofort, und das Manuskript im Zwischenspeicher bekommt ihn auch – sonst öffnet die Manuskript-Ansicht den alten Text mit alter Version.
+ */
+export async function replaceSceneContent(novelId: string, sceneId: string, doc: PMDoc, version?: number) {
+  queryClient.setQueryData<Manuscript>(keys.manuscript(novelId), (m) =>
+    m && m.scenes[sceneId] ? { ...m, scenes: { ...m.scenes, [sceneId]: { ...m.scenes[sceneId], content: doc, ...(version != null && { contentVersion: version }) } } } : m,
+  );
+  await Promise.all([...liveSavers].filter((s) => s.sceneId === sceneId).map((s) => s.replace(doc, version)));
+}
+
+/**
+ * Für eine Änderung des Textes auf dem Server: erst alles speichern, dann für diese Szenen nichts mehr senden, bis `fn` fertig ist.
+ * Sonst könnte eine während der Anfrage fällige Speicherung mit veralteter Version die Änderung des Servers überschreiben.
+ */
+export async function withSavesHeld<T>(sceneIds: string[], fn: () => Promise<T>): Promise<T> {
+  await saveAllOrThrow();
+  let release!: () => void;
+  const hold = new Promise<void>((ok) => (release = ok));
+  const held = [...liveSavers].filter((s) => sceneIds.includes(s.sceneId));
+  for (const s of held) s.hold(hold);
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
+/** Nach einer Änderung an vielen Szenen (Kodex-Zusammenführung): offene Szenen neu laden, das Manuskript beim nächsten Öffnen frisch holen. */
+export async function refreshOpenScenes(novelId: string) {
+  queryClient.removeQueries({ queryKey: keys.manuscript(novelId) });
+  await Promise.allSettled(
+    openSceneIds().map(async (id) => {
+      const s = await api.get<{ content: PMDoc; contentVersion?: number }>(`/api/scenes/${id}`);
+      await replaceSceneContent(novelId, id, s.content, s.contentVersion);
+    }),
+  );
+}
+
+/** Szenen, die in diesem Tab einen Speicherer haben (Editor offen oder noch ungespeichert). */
+export function openSceneIds(): string[] {
+  return [...new Set([...liveSavers].map((s) => s.sceneId))];
+}
+
 export function registerSaver(saver: SceneSaver) {
   saver.mounted = true;
   liveSavers.add(saver);
@@ -155,6 +199,8 @@ export class SceneSaver {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private retries = 0;
   private editor: Editor | null = null;
+  /** Angezeigter Editor, auch vor der ersten Eingabe: nur zum Ersetzen des Textes, nicht zum Speichern (das normalisierte JSON kann vom geladenen abweichen) */
+  private view: Editor | null = null;
   /** Inhalt beim Schließen – der Editor wird danach zerstört, gespeichert werden muss trotzdem */
   private detached: PMDoc | null = null;
   private lastSaved = '';
@@ -163,9 +209,11 @@ export class SceneSaver {
   private dirtySince = 0;
   /** laufender Speichervorgang: immer nur einer je Szene, sonst könnte ein älterer Stand einen neueren überholen */
   private inFlight: Promise<boolean> | null = null;
+  /** der Server ändert gerade den Text (withSavesHeld, auch mehrmals zugleich): bis alle fertig sind, nichts senden */
+  private holds = new Set<Promise<void>>();
 
   constructor(
-    private sceneId: string,
+    readonly sceneId: string,
     private novelId: string,
     initial: PMDoc,
     /** content version the initial text has (server); sent with each save so a stale save can't silently replace newer text */
@@ -176,6 +224,42 @@ export class SceneSaver {
 
   rebase(sceneId: string, version: number) {
     if (sceneId === this.sceneId) this.baseVersion = version;
+  }
+
+  attach(editor: Editor) {
+    this.view = editor;
+  }
+
+  hold(until: Promise<void>) {
+    this.holds.add(until);
+    void until.then(() => this.holds.delete(until));
+  }
+
+  /**
+   * Der Server hat den Text ersetzt: im offenen Editor sofort anzeigen (als Schritt im Rückgängig-Verlauf), ohne erneut zu speichern.
+   * Was zwischen Anfrage und Ersetzen getippt wurde, wird ersetzt, lässt sich aber mit Strg+Z zurückholen.
+   */
+  async replace(doc: PMDoc, version?: number) {
+    if (this.gone) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.dirtySince = 0;
+    while (this.inFlight) await this.inFlight; // ein schon gesendeter Stand wird erst fertig gespeichert
+    if (this.gone) return;
+    // ein fehlgeschlagener Versuch hat vielleicht einen neuen Wiederholungs-Timer gesetzt: der Text ist jetzt ohnehin gespeichert
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.retries = 0;
+    if (this.timer) clearTimeout(this.timer); // während des Wartens getippt: der Text wird ohnehin ersetzt
+    this.timer = null;
+    const ed = this.editor ?? this.view;
+    if (ed && !ed.isDestroyed) ed.commands.setContent(doc, false);
+    else this.detached = doc;
+    this.lastSaved = JSON.stringify(doc);
+    // nie zurück auf eine ältere Version (sonst meldet die nächste Speicherung einen falschen Konflikt)
+    if (version != null && (this.baseVersion == null || version >= this.baseVersion)) this.baseVersion = version;
+    useSaveState.getState().setStatus(this.sceneId, 'saved');
+    this.release();
   }
 
   schedule(editor: Editor) {
@@ -200,7 +284,7 @@ export class SceneSaver {
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.timer = this.retryTimer = null;
     this.dirtySince = 0;
-    while (this.inFlight) await this.inFlight;
+    while (this.inFlight || this.holds.size) await (this.inFlight ?? Promise.all(this.holds));
     if (this.gone) {
       // deleted in another tab: nothing can be saved here any more. Status stays 'error' (closing the tab still warns);
       // once the user answered the rescue offer, it no longer blocks export/split/quit with an error that retrying can't fix.
