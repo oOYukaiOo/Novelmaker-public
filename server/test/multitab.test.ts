@@ -70,6 +70,16 @@ describe('several tabs (MT1–MT3)', () => {
     expect((await snaps(id)).map((s) => s.text)).toContain('Base. ALPHA from tab A.');
   });
 
+  it('a stale tab that is closed (keepalive save with its base version) keeps the other tab\'s text as a snapshot', async () => {
+    const id = await newScene('Base.');
+    const v = (await api('GET', `/api/scenes/${id}`)).contentVersion; // both tabs loaded this
+    await api('PATCH', `/api/scenes/${id}`, { content: doc('Base. ALPHA from tab A.'), baseVersion: v });
+    await api('PATCH', `/api/scenes/${id}`, { content: doc('Base. BETA, tab B closing.'), baseVersion: v });
+    expect((await api('GET', `/api/scenes/${id}`)).text).toBe('Base. BETA, tab B closing.');
+    const kept = (await snaps(id)).find((s) => s.text === 'Base. ALPHA from tab A.');
+    expect(kept?.reason).toBe('Replaced by a save from another tab');
+  });
+
   it('MT3: beats added from chat (no base version) are kept when a stale editor saves later', async () => {
     const id = await newScene('Base.');
     const v = (await api('GET', `/api/scenes/${id}`)).contentVersion; // the Write tab loaded this
