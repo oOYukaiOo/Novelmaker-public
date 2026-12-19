@@ -283,6 +283,11 @@ function migrate(db: DB) {
   db.exec(`CREATE TRIGGER IF NOT EXISTS scenes_codex_changes_stale AFTER UPDATE OF content ON scenes
     BEGIN UPDATE scenes SET codex_changes = NULL WHERE id = NEW.id; END`);
   fillCodexChanges(db);
+  // Several tabs/windows: every change of a scene's text raises content_version (by trigger, so every code path counts,
+  // also older program versions). A save names the version it started from; see updateScene.
+  if (!hasColumn('scenes', 'content_version')) db.exec('ALTER TABLE scenes ADD COLUMN content_version INTEGER NOT NULL DEFAULT 0');
+  db.exec(`CREATE TRIGGER IF NOT EXISTS scenes_content_version AFTER UPDATE OF content ON scenes
+    BEGIN UPDATE scenes SET content_version = content_version + 1 WHERE id = NEW.id; END`);
   const version = db.pragma('user_version', { simple: true }) as number;
   if (version < 2) db.pragma('user_version = 2');
 }

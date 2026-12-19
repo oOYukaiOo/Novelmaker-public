@@ -1512,5 +1512,14 @@
   "Your changes to {lang} have not been saved yet.": "Tus cambios en {lang} aún no se han guardado.",
   "Your novels and series — all stored locally in a single file.": "Tus novelas y series, todo en local en un solo archivo.",
   "To fit the context window, the story so far keeps only the most recent part.": "Para caber en la ventana de contexto, la historia hasta ahora se queda solo con la parte más reciente.",
-  "Even after trimming, the prompt (≈{tokens} tokens) is larger than the room the model has ({limit}).": "Incluso recortado, el prompt (≈{tokens} tokens) es mayor que el espacio que tiene el modelo ({limit})."
+  "Even after trimming, the prompt (≈{tokens} tokens) is larger than the room the model has ({limit}).": "Incluso recortado, el prompt (≈{tokens} tokens) es mayor que el espacio que tiene el modelo ({limit}).",
+  "Replaced by a save from another tab": "Reemplazado al guardar desde otra pestaña",
+  "This scene was changed in another tab or window. That version is kept under Versions.": "Esta escena se modificó en otra pestaña o ventana. Esa versión se conserva en Versiones.",
+  "Scene deleted elsewhere": "Escena eliminada en otro lugar",
+  "This scene was deleted in another tab or window, so the words you typed here could not be saved. Save them as a new scene?": "Esta escena se eliminó en otra pestaña o ventana, así que lo que escribiste aquí no se pudo guardar. ¿Guardarlo como una escena nueva?",
+  "Save as new scene": "Guardar como escena nueva",
+  "The text stays on screen until you leave this scene. Copy it if you need it.": "El texto sigue en pantalla hasta que salgas de esta escena. Cópialo si lo necesitas.",
+  "The novel has no chapter left.": "La novela ya no tiene capítulos.",
+  "Saved as a new scene.": "Guardado como escena nueva.",
+  "Could not save it as a new scene ({message}). The text is still on screen: copy it before leaving.": "No se pudo guardar como escena nueva ({message}). El texto sigue en pantalla: cópialo antes de salir."
 }

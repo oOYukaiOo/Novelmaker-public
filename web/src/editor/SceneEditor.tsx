@@ -49,14 +49,16 @@ interface Props {
   novelId: string;
   sceneId: string;
   content: PMDoc;
+  /** server content version of `content` (several-tabs safety net, see SceneSaver) */
+  contentVersion?: number;
   autoFocus?: boolean;
   onWords?: (n: number) => void;
   placeholder?: string;
   className?: string;
 }
 
-export function SceneEditor({ novelId, sceneId, content, autoFocus, onWords, placeholder, className }: Props) {
-  const saver = useMemo(() => new SceneSaver(sceneId, novelId, content), [sceneId]); // eslint-disable-line react-hooks/exhaustive-deps
+export function SceneEditor({ novelId, sceneId, content, contentVersion, autoFocus, onWords, placeholder, className }: Props) {
+  const saver = useMemo(() => new SceneSaver(sceneId, novelId, content, contentVersion), [sceneId]); // eslint-disable-line react-hooks/exhaustive-deps
   const matcher = useCodexMatcher(novelId, sceneId);
   const { data: novel } = useNovel(novelId);
   const lang = novelLangCode(novel?.language);

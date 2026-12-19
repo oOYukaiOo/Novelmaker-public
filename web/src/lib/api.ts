@@ -9,6 +9,21 @@ export class ApiError extends Error {
   }
 }
 
+// Deletions made in THIS tab. A save that gets 404 for something deleted here is expected (stop quietly); a 404 for
+// anything else means another tab or window deleted it, and the words typed here must not be dropped (scope.ts).
+const deletedHere = new Set<string>();
+let containerDeletedAt = 0;
+function noteDeleted(url: string) {
+  const m = url.match(/^\/api\/(scenes|chapters|acts|novels|series)\/([^/?]+)(?:\?.*)?$/); // also `?volumes=delete`; not sub-resources like /cover
+  if (!m) return;
+  deletedHere.add(m[2]);
+  if (m[1] !== 'scenes') containerDeletedAt = Date.now();
+}
+/** True if this tab deleted the scene, its novel, or (in the last 30 s) a chapter/act/novel that may have held it. */
+export function wasDeletedHere(sceneId: string, novelId: string): boolean {
+  return deletedHere.has(sceneId) || deletedHere.has(novelId) || Date.now() - containerDeletedAt < 30_000;
+}
+
 async function request<T>(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(url, {
     method,
@@ -36,7 +51,11 @@ export const api = {
   post: <T>(url: string, body: unknown = {}, signal?: AbortSignal) => request<T>('POST', url, body, signal),
   patch: <T>(url: string, body: unknown) => request<T>('PATCH', url, body),
   put: <T>(url: string, body: unknown) => request<T>('PUT', url, body),
-  del: <T = { ok: boolean }>(url: string) => request<T>('DELETE', url),
+  del: async <T = { ok: boolean }>(url: string) => {
+    const r = await request<T>('DELETE', url);
+    noteDeleted(url);
+    return r;
+  },
 };
 
 export interface SseHandlers {

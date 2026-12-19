@@ -1512,5 +1512,14 @@
   "Your changes to {lang} have not been saved yet.": "Le tue modifiche a {lang} non sono ancora state salvate.",
   "Your novels and series — all stored locally in a single file.": "I tuoi romanzi e le tue serie – tutto in locale in un unico file.",
   "To fit the context window, the story so far keeps only the most recent part.": "Per rientrare nella finestra di contesto, la storia finora conserva solo la parte più recente.",
-  "Even after trimming, the prompt (≈{tokens} tokens) is larger than the room the model has ({limit}).": "Anche accorciato, il prompt (≈{tokens} token) è più grande dello spazio che ha il modello ({limit})."
+  "Even after trimming, the prompt (≈{tokens} tokens) is larger than the room the model has ({limit}).": "Anche accorciato, il prompt (≈{tokens} token) è più grande dello spazio che ha il modello ({limit}).",
+  "Replaced by a save from another tab": "Sostituito da un salvataggio in un'altra scheda",
+  "This scene was changed in another tab or window. That version is kept under Versions.": "Questa scena è stata modificata in un'altra scheda o finestra. Quella versione è conservata in Versioni.",
+  "Scene deleted elsewhere": "Scena eliminata altrove",
+  "This scene was deleted in another tab or window, so the words you typed here could not be saved. Save them as a new scene?": "Questa scena è stata eliminata in un'altra scheda o finestra, quindi il testo scritto qui non è stato salvato. Salvarlo come nuova scena?",
+  "Save as new scene": "Salva come nuova scena",
+  "The text stays on screen until you leave this scene. Copy it if you need it.": "Il testo resta sullo schermo finché non lasci questa scena. Copialo se ti serve.",
+  "The novel has no chapter left.": "Il romanzo non ha più capitoli.",
+  "Saved as a new scene.": "Salvato come nuova scena.",
+  "Could not save it as a new scene ({message}). The text is still on screen: copy it before leaving.": "Impossibile salvarlo come nuova scena ({message}). Il testo è ancora sullo schermo: copialo prima di uscire."
 }

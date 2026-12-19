@@ -76,7 +76,7 @@ export const useOutline = (id: string | undefined) =>
 
 export interface Manuscript {
   outline: Outline;
-  scenes: Record<string, { id: string; content: PMDoc; updatedAt: string }>;
+  scenes: Record<string, { id: string; content: PMDoc; updatedAt: string; contentVersion?: number }>;
 }
 export const useManuscript = (id: string | undefined) =>
   useQuery({

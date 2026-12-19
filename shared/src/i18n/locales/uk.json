@@ -1618,5 +1618,14 @@
   "Your changes to {lang} have not been saved yet.": "Ваші зміни для мови {lang} ще не збережено.",
   "Your novels and series — all stored locally in a single file.": "Ваші романи й серії – усе локально в одному файлі.",
   "To fit the context window, the story so far keeps only the most recent part.": "Щоб вміститися у вікно контексту, у попередніх подіях залишено лише найновішу частину.",
-  "Even after trimming, the prompt (≈{tokens} tokens) is larger than the room the model has ({limit}).": "Навіть після скорочення промпт (≈{tokens} токенів) більший за місце, яке має модель ({limit})."
+  "Even after trimming, the prompt (≈{tokens} tokens) is larger than the room the model has ({limit}).": "Навіть після скорочення промпт (≈{tokens} токенів) більший за місце, яке має модель ({limit}).",
+  "Replaced by a save from another tab": "Замінено збереженням з іншої вкладки",
+  "This scene was changed in another tab or window. That version is kept under Versions.": "Цю сцену змінено в іншій вкладці чи вікні. Ту версію збережено у Версіях.",
+  "Scene deleted elsewhere": "Сцену видалено деінде",
+  "This scene was deleted in another tab or window, so the words you typed here could not be saved. Save them as a new scene?": "Цю сцену видалено в іншій вкладці чи вікні, тому написаний тут текст не вдалося зберегти. Зберегти його як нову сцену?",
+  "Save as new scene": "Зберегти як нову сцену",
+  "The text stays on screen until you leave this scene. Copy it if you need it.": "Текст лишається на екрані, доки ви не вийдете з цієї сцени. Скопіюйте його, якщо він потрібен.",
+  "The novel has no chapter left.": "У романі не лишилося жодного розділу.",
+  "Saved as a new scene.": "Збережено як нову сцену.",
+  "Could not save it as a new scene ({message}). The text is still on screen: copy it before leaving.": "Не вдалося зберегти як нову сцену ({message}). Текст ще на екрані: скопіюйте його, перш ніж вийти."
 }

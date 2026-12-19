@@ -66,7 +66,7 @@ export function registerNovelRoutes(app: FastifyInstance, { db }: AppContext) {
   app.get<{ Params: P }>('/api/novels/:id/manuscript', async (req) => {
     const outline = R.getOutline(db, req.params.id);
     const scenes = R.getFullScenes(db, req.params.id);
-    return { outline, scenes: Object.fromEntries(scenes.map((s) => [s.id, { id: s.id, content: s.content, updatedAt: s.updatedAt }])) };
+    return { outline, scenes: Object.fromEntries(scenes.map((s) => [s.id, { id: s.id, content: s.content, updatedAt: s.updatedAt, contentVersion: s.contentVersion }])) };
   });
   app.post<{ Params: P; Body: { title: string; description?: string; codexIds?: string[] } }>('/api/novels/:id/convert-to-series', async (req) =>
     R.convertToSeries(db, req.params.id, req.body),
@@ -198,7 +198,7 @@ export function registerNovelRoutes(app: FastifyInstance, { db }: AppContext) {
     R.createScene(db, req.body.chapterId, req.body),
   );
   app.get<{ Params: P }>('/api/scenes/:id', async (req) => R.getScene(db, req.params.id));
-  app.patch<{ Params: P; Body: Partial<Scene> }>('/api/scenes/:id', async (req) => R.updateScene(db, req.params.id, req.body));
+  app.patch<{ Params: P; Body: Partial<Scene> & { baseVersion?: number } }>('/api/scenes/:id', async (req) => R.updateScene(db, req.params.id, req.body));
   app.post<{ Params: P; Body: { chapterId?: string; index: number } }>('/api/scenes/:id/move', async (req) => {
     R.moveScene(db, req.params.id, req.body.chapterId, req.body.index);
     return { ok: true };
@@ -207,9 +207,11 @@ export function registerNovelRoutes(app: FastifyInstance, { db }: AppContext) {
     R.deleteScene(db, req.params.id);
     return { ok: true };
   });
-  app.post<{ Params: P; Body: { before: PMDoc; after: PMDoc; mode: 'scene' | 'chapter'; title?: string } }>('/api/scenes/:id/split', async (req) =>
-    R.splitScene(db, req.params.id, req.body),
-  );
+  app.post<{ Params: P; Body: { before: PMDoc; after: PMDoc; mode: 'scene' | 'chapter'; title?: string } }>('/api/scenes/:id/split', async (req) => {
+    const r = R.splitScene(db, req.params.id, req.body);
+    // the shortened scene's new text version: the splitting tab's editor saves on from there (no false conflict)
+    return { ...r, contentVersion: R.getScene(db, req.params.id).contentVersion };
+  });
 
   // ------------------------------------------------------------ Snapshots
   app.get<{ Params: P }>('/api/scenes/:id/snapshots', async (req) => R.listSnapshots(db, req.params.id));

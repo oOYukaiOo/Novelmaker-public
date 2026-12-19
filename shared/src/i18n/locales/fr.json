@@ -1512,5 +1512,14 @@
   "Your changes to {lang} have not been saved yet.": "Vos modifications pour {lang} n’ont pas encore été enregistrées.",
   "Your novels and series — all stored locally in a single file.": "Vos romans et séries — tous stockés localement dans un seul fichier.",
   "To fit the context window, the story so far keeps only the most recent part.": "Pour tenir dans la fenêtre de contexte, l’histoire jusqu’ici ne garde que la partie la plus récente.",
-  "Even after trimming, the prompt (≈{tokens} tokens) is larger than the room the model has ({limit}).": "Même raccourci, le prompt (≈{tokens} tokens) dépasse la place dont dispose le modèle ({limit})."
+  "Even after trimming, the prompt (≈{tokens} tokens) is larger than the room the model has ({limit}).": "Même raccourci, le prompt (≈{tokens} tokens) dépasse la place dont dispose le modèle ({limit}).",
+  "Replaced by a save from another tab": "Remplacé par un enregistrement depuis un autre onglet",
+  "This scene was changed in another tab or window. That version is kept under Versions.": "Cette scène a été modifiée dans un autre onglet ou une autre fenêtre. Cette version est conservée dans Versions.",
+  "Scene deleted elsewhere": "Scène supprimée ailleurs",
+  "This scene was deleted in another tab or window, so the words you typed here could not be saved. Save them as a new scene?": "Cette scène a été supprimée dans un autre onglet ou une autre fenêtre, le texte saisi ici n'a donc pas pu être enregistré. L'enregistrer comme nouvelle scène ?",
+  "Save as new scene": "Enregistrer comme nouvelle scène",
+  "The text stays on screen until you leave this scene. Copy it if you need it.": "Le texte reste affiché jusqu'à ce que vous quittiez cette scène. Copiez-le si vous en avez besoin.",
+  "The novel has no chapter left.": "Le roman n'a plus aucun chapitre.",
+  "Saved as a new scene.": "Enregistré comme nouvelle scène.",
+  "Could not save it as a new scene ({message}). The text is still on screen: copy it before leaving.": "Impossible de l'enregistrer comme nouvelle scène ({message}). Le texte est toujours affiché : copiez-le avant de partir."
 }
