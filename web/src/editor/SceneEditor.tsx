@@ -93,6 +93,7 @@ export function SceneEditor({ novelId, sceneId, content, contentVersion, autoFoc
       },
       onFocus: ({ editor }) => setActive(editor, sceneId, novelId),
       onCreate: ({ editor }) => {
+        saver.attach(editor);
         if (autoFocus) setActive(editor, sceneId, novelId);
       },
     },

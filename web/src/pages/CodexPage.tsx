@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { BookOpen, Merge, Pin, Plus, Search } from 'lucide-react';
 import { CODEX_TYPES, codexTypeLabel, effectiveCodex, type CodexEntry, type CodexType } from '@novelmaker/shared';
 import { api } from '../lib/api';
+import { openSceneIds, refreshOpenScenes, withSavesHeld } from '../editor/scope';
 import { keys, queryClient, useCodex, useNovel } from '../lib/queries';
 import { isPinned, usePins } from '../lib/pins';
 import { toast } from '../lib/store';
@@ -162,7 +163,12 @@ function DuplicateBanner({ novelId, codexKey }: { novelId: string; codexKey: num
     if (!ok) return;
     setBusy(true);
     try {
-      const r = await api.post<{ merged: number }>(`/api/novels/${novelId}/codex/merge-duplicates`);
+      // der Server tauscht Eintrags-IDs im Szenentext: offene Szenen und das Manuskript dürfen sie nicht zurückschreiben
+      const r = await withSavesHeld(openSceneIds(), async () => {
+        const r = await api.post<{ merged: number }>(`/api/novels/${novelId}/codex/merge-duplicates`);
+        await refreshOpenScenes(novelId);
+        return r;
+      });
       toast.success(tn(r.merged, 'Merged {n} duplicate entry.', 'Merged {n} duplicate entries.'));
       await queryClient.invalidateQueries({ queryKey: keys.codex(novelId) });
       await queryClient.invalidateQueries({ queryKey: keys.novel(novelId) });

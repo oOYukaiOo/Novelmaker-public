@@ -17,7 +17,9 @@ import {
   type GenerateRequest,
   type RefValue,
   type Scene,
+  type SceneMeta,
 } from '@novelmaker/shared';
+import { replaceSceneContent, withSavesHeld } from '../editor/scope';
 import {
   ContextPicker,
   EstimateChip,
@@ -476,12 +478,15 @@ function BeatsDialog({ novelId, text, onClose }: { novelId: string; text: string
         const s = await api.post<Scene>('/api/scenes', { chapterId: cur?.chapterId ?? outline!.acts[0].chapters[0].id });
         target = s.id;
       }
-      const scene = await api.get<Scene>(`/api/scenes/${target}`);
-      await api.post(`/api/scenes/${target}/snapshots`, { reason: t('Before adding beats from chat') });
-      const existing = (scene.content.content ?? []).filter((n) => !(n.type === 'paragraph' && !n.content?.length));
-      const content: PMDoc = { type: 'doc', content: where === 'end' ? [...existing, ...beats, { type: 'paragraph' }] : [...beats, ...existing] };
-      // baseVersion: if another tab saved between the read above and this write, the server keeps that text as a version
-      await api.patch(`/api/scenes/${target}`, { content, baseVersion: scene.contentVersion });
+      await withSavesHeld([target], async () => {
+        const scene = await api.get<Scene>(`/api/scenes/${target}`);
+        await api.post(`/api/scenes/${target}/snapshots`, { reason: t('Before adding beats from chat') });
+        const existing = (scene.content.content ?? []).filter((n) => !(n.type === 'paragraph' && !n.content?.length));
+        const content: PMDoc = { type: 'doc', content: where === 'end' ? [...existing, ...beats, { type: 'paragraph' }] : [...beats, ...existing] };
+        // baseVersion: if another tab saved between the read above and this write, the server keeps that text as a version
+        const meta = await api.patch<SceneMeta>(`/api/scenes/${target}`, { content, baseVersion: scene.contentVersion });
+        await replaceSceneContent(novelId, target, content, meta.contentVersion);
+      });
       queryClient.invalidateQueries({ queryKey: keys.scene(target) });
       invalidateNovel(novelId);
       toast.success(tn(beats.length, '{n} beat added', '{n} beats added'));

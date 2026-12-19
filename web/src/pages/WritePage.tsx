@@ -137,6 +137,7 @@ export function WritePage({ manuscript }: { manuscript?: boolean }) {
             scene={current.scene}
             onOpenScene={openScene}
             onRestored={() => {
+              setLiveWords(null); // der Editor meldet beim Ersetzen keine Wortzahl: die neu geladene gilt
               queryClient.invalidateQueries({ queryKey: keys.scene(current.scene.id) });
               invalidateNovel(novelId);
             }}
@@ -168,7 +169,7 @@ function SingleScene({ outline, sceneId, onWords }: { outline: Outline; sceneId:
           <ScenePovChip novelId={outline.novel.id} sceneId={scene.id} className="min-w-0" />
         </div>
       </div>
-      <SceneEditor key={`${scene.id}:${scene.updatedAt}`} novelId={outline.novel.id} sceneId={scene.id} content={scene.content} contentVersion={scene.contentVersion} autoFocus onWords={onWords} />
+      <SceneEditor key={scene.id} novelId={outline.novel.id} sceneId={scene.id} content={scene.content} contentVersion={scene.contentVersion} autoFocus onWords={onWords} />
     </div>
   );
 }
