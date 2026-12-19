@@ -152,6 +152,7 @@ export async function* streamChat(req: ChatRequest): AsyncGenerator<StreamEvent>
     const text = typeof message.content === 'string' ? message.content : typeof choice?.text === 'string' ? choice.text : '';
     if (text) yield { type: 'delta', text };
     if (choice?.finish_reason) yield { type: 'finish', reason: choice.finish_reason };
+    else if (!choice) yield { type: 'finish', reason: INCOMPLETE };
     if (j.usage) yield { type: 'usage', promptTokens: j.usage.prompt_tokens ?? null, completionTokens: j.usage.completion_tokens ?? null, cost: usageCost(j) };
     return;
   }
