@@ -10,7 +10,6 @@ import {
   estimateTokens,
   renderPrompt,
   t,
-  tn,
   type GenerateRequest,
   type ModelRef,
   type RefValue,
@@ -63,15 +62,23 @@ export interface FitResult {
 
 /** Trims the story so far until the prompt fits `limit`. `first` is the untrimmed render (reused when it fits). */
 export function fitPrompt(db: DB, body: Req, first: Prepared, limit: number | null): FitResult {
-  let prep = first;
+  const firstTokens = estimateMessagesTokens(first.result.messages);
+  if (limit == null || firstTokens <= limit) return { prep: first, storyTrimmed: false, limit, tokens: firstTokens };
+  const withoutStory = renderPrompt(first.prompt, { ...first.data, storySoFarMaxTokens: 0 });
+  const minTokens = estimateMessagesTokens(withoutStory.messages);
+  const usedByStory = firstTokens - minTokens;
+  if (usedByStory <= 0) return { prep: first, storyTrimmed: false, limit, tokens: firstTokens };
+  const raw = storyTokens(first);
+  const room = limit > minTokens + 50 ? Math.floor(((limit - minTokens - 50) * raw) / Math.max(raw, usedByStory)) : 0;
+  let story = Math.max(0, room);
+  let prep = prepareRender(db, { ...body, storySoFarMaxTokens: story } as Req);
   let tokens = estimateMessagesTokens(prep.result.messages);
-  if (limit == null || tokens <= limit) return { prep, storyTrimmed: false, limit, tokens };
-  const have = storyTokens(prep);
-  if (have <= 0) return { prep, storyTrimmed: false, limit, tokens };
-  const story = Math.max(0, have - (tokens - limit) - 50);
-  prep = prepareRender(db, { ...body, storySoFarMaxTokens: story } as Req);
-  tokens = estimateMessagesTokens(prep.result.messages);
-  return { prep, storyTrimmed: true, limit, tokens };
+  if (tokens > limit && story > 0) {
+    story = limit > minTokens + 50 ? Math.max(0, Math.floor((story * (limit - minTokens - 50)) / Math.max(1, tokens - minTokens))) : 0;
+    prep = prepareRender(db, { ...body, storySoFarMaxTokens: story } as Req);
+    tokens = estimateMessagesTokens(prep.result.messages);
+  }
+  return { prep, storyTrimmed: tokens < firstTokens, limit, tokens };
 }
 
 /** Info lines for the warnings list: what was trimmed, or that it still does not fit. */
