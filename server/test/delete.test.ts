@@ -20,6 +20,8 @@ const count = (table: string) => (db.prepare(`SELECT COUNT(*) AS n FROM ${table}
 beforeAll(async () => {
   // Sicherheitsnetz: niemals im echten Datenordner sichern/aufräumen
   expect(DATA_DIR.startsWith(ROOT_DIR)).toBe(false);
+  // eigener Ordner je Test-Worker: sonst löscht dieses rmSync Sicherungen, die eine parallel laufende Testdatei gerade schreibt
+  expect(DATA_DIR.endsWith(`-${process.env.VITEST_POOL_ID}`)).toBe(true);
   rmSync(BACKUP_DIR, { recursive: true, force: true });
   db = openDb(':memory:');
   seedBuiltins(db);
