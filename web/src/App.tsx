@@ -53,6 +53,9 @@ export function App() {
 }
 
 function NovelRoutes() {
+  // Absolute target: since React Router 7, a relative "write" inside a "*" route resolves against the unmatched
+  // part of the URL, so /novel/x/oops redirected to /novel/x/oops/write, then …/write/write, forever.
+  const { novelId } = useParams();
   return (
     <Shell novel>
       <Routes>
@@ -64,7 +67,7 @@ function NovelRoutes() {
         <Route path="snippets/:snippetId?" element={<SnippetsPage />} />
         <Route path="search" element={<SearchPage />} />
         <Route path="settings" element={<NovelSettingsPage />} />
-        <Route path="*" element={<Navigate to="write" replace />} />
+        <Route path="*" element={<Navigate to={`/novel/${novelId}/write`} replace />} />
       </Routes>
       <CodexModalHost />
     </Shell>
